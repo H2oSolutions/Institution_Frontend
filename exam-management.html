@@ -3,482 +3,838 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Exam Management — AcademiaX</title>
-<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=DM+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-<!-- SheetJS for Excel Upload/Download -->
-<script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+<title>Expense Management</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#070a14;--surface:#0f1623;--panel:#131d30;--rim:#1c2b42;--gold:#d4a843;--gold2:#f0c96a;--silver:#7a90b0;--text:#dce8f5;--muted:#48607a;--teal:#14b8a6;--danger:#ef4444;--success:#22c55e;--warn:#eab308;--r:14px;}
-*{box-sizing:border-box;margin:0;padding:0}
-body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);min-height:100vh;overflow-x:hidden;}
-.hdr{position:sticky;top:0;z-index:200;background:rgba(7,10,20,.92);backdrop-filter:blur(20px);border-bottom:1px solid var(--rim);padding:16px 40px;display:flex;align-items:center;gap:14px;}
-.hdr-back{background:rgba(255,255,255,.06);border:1px solid var(--rim);color:var(--silver);border-radius:20px;padding:7px 15px;font-size:13px;font-weight:600;cursor:pointer;font-family:'DM Sans',sans-serif;transition:.2s;}
-.hdr-back:hover{border-color:var(--gold);color:var(--text);}
-.hdr-mark{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,var(--gold),var(--gold2));display:flex;align-items:center;justify-content:center;font-family:'Playfair Display',serif;font-size:16px;font-weight:700;color:#000;box-shadow:0 4px 14px rgba(212,168,67,.35);}
-.hdr-title{font-family:'Playfair Display',serif;font-size:19px;color:var(--text);}
-.hdr-badge{margin-left:auto;background:linear-gradient(135deg,rgba(212,168,67,.12),rgba(240,201,106,.06));border:1px solid rgba(212,168,67,.3);padding:5px 14px;border-radius:20px;font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--gold);letter-spacing:.8px;text-transform:uppercase;}
-.main{max-width:1000px;margin:28px auto 100px;padding:0 24px;position:relative;z-index:1;}
-.card{background:var(--surface);border:1px solid var(--rim);border-radius:var(--r);padding:26px 28px;margin-bottom:20px;animation:fadeUp .3s ease;}
-@keyframes fadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
-.card-title{font-family:'Playfair Display',serif;font-size:20px;margin-bottom:4px;display:flex;align-items:center;gap:9px;}
-.card-sub{font-size:13px;color:var(--silver);margin-bottom:20px;line-height:1.5;}
-label{display:block;font-size:12px;color:var(--silver);margin-bottom:5px;font-weight:500;}
-input[type=text],input[type=tel],input[type=email],input[type=number],select{width:100%;background:var(--panel);border:1.5px solid var(--rim);border-radius:10px;padding:11px 15px;color:var(--text);font-family:'DM Sans',sans-serif;font-size:14px;transition:border-color .2s;outline:none;}
-input:focus,select:focus{border-color:var(--gold);}
-input:disabled{opacity:0.5;cursor:not-allowed;}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
-.fg{margin-bottom:16px;}
-.btn{border:none;border-radius:10px;padding:12px 22px;font-size:14px;font-weight:700;cursor:pointer;font-family:'DM Sans',sans-serif;transition:.2s;}
-.btn-gold{background:linear-gradient(135deg,var(--gold),var(--gold2));color:#000;box-shadow:0 4px 14px rgba(212,168,67,.3);}
-.btn-gold:hover{filter:brightness(1.06);}
-.btn-gold:disabled{opacity:.45;cursor:not-allowed;}
-.btn-ghost{background:rgba(255,255,255,.05);border:1px solid var(--rim);color:var(--silver);}
-.btn-ghost:hover{border-color:var(--gold);color:var(--text);}
-.foot-actions{display:flex;gap:12px;margin-top:20px;flex-wrap:wrap;}
+:root{
+  --brand:#059669;--brand-deep:#047857;--brand2:#0d9488;
+  --brand-grad:linear-gradient(135deg,#059669 0%,#0d9488 100%);
+  --indigo:#4f46e5;--indigo-deep:#3730a3;--indigo-soft:#eef2ff;--indigo-line:#c7d2fe;
+  --violet:#7c3aed;--violet-soft:#f5f3ff;--violet-line:#ddd6fe;
+  --sky:#0284c7;--sky-soft:#f0f9ff;--sky-line:#bae6fd;
+  --brand-soft:#ecfdf5;--brand-line:#a7f3d0;--brand-ink:#047857;--brand-glow:rgba(79,70,229,.16);
+  --bg:#eef2f7;--surface:#ffffff;--surface2:#f8fafc;--border:#e2e8f0;--border2:#cbd5e1;
+  --text:#0f172a;--text2:#475569;--text3:#64748b;
+  --red:#dc2626;--red-bg:#fef2f2;--amber:#b45309;--amber-bg:#fffbeb;--blue:#1d4ed8;--blue-bg:#eff6ff;
+  --shadow-sm:0 1px 3px rgba(15,23,42,.06),0 1px 2px rgba(15,23,42,.04);
+  --shadow:0 6px 24px -4px rgba(15,23,42,.07),0 2px 6px -1px rgba(15,23,42,.04);
+  --shadow-lg:0 16px 36px -8px rgba(15,23,42,.13),0 4px 14px -2px rgba(15,23,42,.06);
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+body{
+  font-family:'Plus Jakarta Sans',system-ui,-apple-system,sans-serif;
+  background-color:var(--bg);
+  background-image:
+    radial-gradient(at 0% 0%,rgba(99,102,241,.11) 0px,transparent 46%),
+    radial-gradient(at 100% 0%,rgba(16,185,129,.11) 0px,transparent 46%),
+    radial-gradient(at 50% 100%,rgba(124,58,237,.06) 0px,transparent 50%);
+  background-attachment:fixed;
+  color:var(--text);
+  min-height:100vh;
+  font-variant-numeric:tabular-nums;
+  -webkit-font-smoothing:antialiased;
+}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid #818cf8;outline-offset:2px}
+[hidden]{display:none!important}
 
-/* Main Tabs */
-.tabs-nav { display: flex; gap: 10px; margin-bottom: 24px; border-bottom: 1.5px solid var(--rim); padding-bottom: 12px; overflow-x: auto; scrollbar-width: none;}
-.tabs-nav::-webkit-scrollbar { display: none; }
-.tab-btn { background: transparent; border: 1px solid transparent; color: var(--silver); font-size: 14px; font-weight: 600; cursor: pointer; padding: 10px 20px; border-radius: 10px; transition: .2s; white-space: nowrap; }
-.tab-btn:hover { color: var(--text); background: rgba(255,255,255,.05); border-color: var(--rim); }
-.tab-btn.active { color: #000; background: linear-gradient(135deg, var(--gold), var(--gold2)); box-shadow: 0 4px 14px rgba(212,168,67,.3); border-color: transparent; }
-.tab-content { display: none; animation: fadeUp .3s ease; }
-.tab-content.active { display: block; }
+/* scrollbar */
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:999px}
+::-webkit-scrollbar-thumb:hover{background:#94a3b8}
 
-/* Sub Tabs */
-.sub-tabs-nav { display: flex; gap: 8px; margin-bottom: 20px; background: rgba(255,255,255,0.02); padding: 6px; border-radius: 12px; border: 1px solid var(--rim); overflow-x: auto;}
-.sub-tab-btn { flex: 1; background: transparent; border: none; color: var(--silver); font-size: 13px; font-weight: 600; padding: 12px 15px; border-radius: 8px; cursor: pointer; transition: .2s; white-space: nowrap; font-family: 'DM Sans', sans-serif;}
-.sub-tab-btn:hover { background: rgba(255,255,255,0.05); color: var(--text); }
-.sub-tab-btn.active { background: var(--panel); color: var(--gold); box-shadow: 0 2px 8px rgba(0,0,0,0.2); border: 1px solid var(--rim); }
-.sub-content { display: none; animation: fadeUp .3s ease; }
-.sub-content.active { display: block; }
+/* multi-stop hero header */
+.xh{
+  position:sticky;top:0;z-index:50;
+  background:linear-gradient(125deg,#1e1b4b 0%,#312e81 36%,#065f46 76%,#0d9488 100%);
+  color:#fff;
+  padding:14px 28px;
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  border-bottom:1px solid rgba(255,255,255,.16);
+  box-shadow:0 8px 28px -6px rgba(30,27,75,.38);
+  overflow:hidden;
+}
+.xh::before{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(circle at 18% 50%,rgba(129,140,248,.24),transparent 42%),
+             radial-gradient(circle at 86% 30%,rgba(52,211,153,.22),transparent 45%);
+}
+.xh-l,.xh-r{position:relative;z-index:1;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.xh h1{
+  font-size:clamp(1.05rem,2.4vw,1.34rem);font-weight:800;letter-spacing:-.02em;
+  display:flex;align-items:center;gap:9px;text-shadow:0 1px 3px rgba(0,0,0,.22);
+}
+.xh-back{
+  background:rgba(255,255,255,.14);
+  backdrop-filter:blur(10px);
+  border:1px solid rgba(255,255,255,.28);
+  color:#fff;border-radius:999px;padding:7px 16px;font-size:13px;font-weight:700;cursor:pointer;
+  transition:transform .16s ease,background .16s ease,box-shadow .16s ease;
+}
+.xh-back:hover{background:rgba(255,255,255,.26);transform:translateY(-1px);box-shadow:0 4px 14px rgba(0,0,0,.18)}
+.xh-back:active{transform:translateY(0) scale(.98)}
+.xh-badge{
+  background:rgba(255,255,255,.15);
+  backdrop-filter:blur(10px);
+  border:1px solid rgba(255,255,255,.28);
+  border-radius:999px;padding:5px 14px;font-size:12px;font-weight:700;letter-spacing:.01em;
+}
+#fy-badge{background:rgba(16,185,129,.26);border-color:rgba(167,243,208,.45)}
 
-/* Grid Styles & Highlighting */
-.marks-table { width: 100%; border-collapse: collapse; margin-top: 15px; font-size: 13px; }
-.marks-table th, .marks-table td { padding: 10px; border: 1px solid var(--rim); text-align: left; }
-.marks-table th { background: var(--panel); color: var(--gold); position: sticky; top: 0; z-index: 10; box-shadow: 0 1px 0 var(--rim); }
-.m-input { width: 70px; background: var(--panel); border: 1.5px solid var(--rim); color: var(--text); padding: 8px; border-radius: 6px; text-align: center; font-family: 'IBM Plex Mono', monospace; font-size: 14px; transition: .2s; }
-.m-input:focus { border-color: var(--gold); outline: none; box-shadow: 0 0 0 2px rgba(212,168,67,0.2); }
-.m-input.err { border-color: var(--danger); box-shadow: 0 0 5px rgba(239,68,68,0.5); }
-.m-input.fail { color: var(--danger); font-weight: bold; background: rgba(239,68,68,0.05); }
+/* floating numbered pill tabs */
+.xc{max-width:1260px;margin:0 auto;padding:24px 20px 64px}
+.xtabs{
+  counter-reset:tabstep;
+  display:flex;gap:8px;
+  background:rgba(255,255,255,.92);
+  backdrop-filter:blur(14px);
+  border:1px solid rgba(203,213,225,.9);
+  border-radius:18px;padding:7px;margin-bottom:24px;overflow-x:auto;
+  box-shadow:var(--shadow);
+}
+.xtab{
+  flex:1;min-width:155px;padding:11px 16px;border:0;border-radius:12px;
+  background:transparent;color:var(--text2);font-weight:700;font-size:13.5px;letter-spacing:-.01em;
+  cursor:pointer;white-space:nowrap;
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  transition:all .22s cubic-bezier(.22,1,.36,1);
+}
+.xtab::before{
+  counter-increment:tabstep;
+  content:counter(tabstep);
+  width:21px;height:21px;border-radius:999px;
+  display:inline-flex;align-items:center;justify-content:center;
+  font-size:11px;font-weight:800;
+  background:#e2e8f0;color:#475569;
+  transition:all .22s ease;
+}
+.xtab:hover{background:#f1f5f9;color:var(--text);transform:translateY(-1px)}
+.xtab:active{transform:scale(.985)}
+.xtab[aria-selected="true"]{color:#fff;transform:none}
+.xtab[aria-selected="true"]::before{background:rgba(255,255,255,.24);color:#fff}
 
-/* Tabulation Styles */
-.tabu-table th, .tabu-table td { text-align: center; white-space: nowrap; }
-.tabu-table td { border-color: rgba(255,255,255,0.05); }
-.cell-missing { background: rgba(234, 179, 8, 0.1) !important; color: var(--warn); font-weight: bold; }
-.cell-fail { background: rgba(239, 68, 68, 0.1) !important; color: #f87171; font-weight: bold; }
+/* distinct active color per tab */
+#tab1-btn[aria-selected="true"]{
+  background:linear-gradient(135deg,#4f46e5 0%,#7c3aed 100%);
+  box-shadow:0 6px 18px -3px rgba(79,70,229,.45),inset 0 1px 0 rgba(255,255,255,.28);
+}
+#tab2-btn[aria-selected="true"]{
+  background:linear-gradient(135deg,#0284c7 0%,#0d9488 100%);
+  box-shadow:0 6px 18px -3px rgba(2,132,199,.45),inset 0 1px 0 rgba(255,255,255,.28);
+}
+#tab3-btn[aria-selected="true"]{
+  background:linear-gradient(135deg,#059669 0%,#10b981 100%);
+  box-shadow:0 6px 18px -3px rgba(5,150,105,.45),inset 0 1px 0 rgba(255,255,255,.28);
+}
+#tab4-btn[aria-selected="true"]{
+  background:linear-gradient(135deg,#6d28d9 0%,#4338ca 100%);
+  box-shadow:0 6px 18px -3px rgba(109,40,217,.45),inset 0 1px 0 rgba(255,255,255,.28);
+}
 
-.chk-label { display:flex; align-items:center; gap:8px; padding:6px 10px; background:rgba(255,255,255,0.03); border:1px solid var(--rim); border-radius:6px; cursor:pointer; font-size:13px; transition:.2s; }
-.chk-label:hover { border-color:var(--gold); background:rgba(212,168,67,0.05); }
-.chk-label input { width:16px; height:16px; cursor:pointer; accent-color:var(--gold); }
+.xpanel:not([hidden]){animation:panelFade .25s cubic-bezier(.22,1,.36,1)}
+@keyframes panelFade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 
-/* Template Selector Styles */
-.tpl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 20px; }
-.tpl-card { background: var(--panel); border: 2px solid var(--rim); border-radius: 10px; padding: 16px 12px; text-align: center; cursor: pointer; transition: .2s; position: relative; overflow: hidden; }
-.tpl-card::before { content:''; position:absolute; top:0; left:0; width:100%; height:4px; background:transparent; transition:.2s;}
-.tpl-card:hover { border-color: var(--silver); transform: translateY(-3px); }
-.tpl-card.active { border-color: var(--gold); background: rgba(212,168,67,0.05); box-shadow: 0 10px 20px rgba(0,0,0,0.3); }
-.tpl-card.active::before { background: var(--gold); }
-.tpl-icon { font-size: 28px; margin-bottom: 8px; }
-.tpl-name { font-size: 13px; font-weight: 700; color: var(--text); margin-bottom: 4px; }
-.tpl-desc { font-size: 11px; color: var(--muted); line-height: 1.4; }
+.grid{display:grid;gap:18px}
+.g2{grid-template-columns:1fr 1fr}
+.g4{grid-template-columns:repeat(4,1fr)}
+@media(max-width:1000px){.g2,.g4{grid-template-columns:1fr 1fr}}
+@media(max-width:680px){.g2,.g4{grid-template-columns:1fr}.xh{padding:12px 14px}.xc{padding:16px 12px 54px}}
 
-/* Analytics Modal Styles */
-.modal-overlay { position: fixed; inset: 0; background: rgba(7,10,20,0.85); backdrop-filter: blur(5px); z-index: 999; display: flex; align-items: center; justify-content: center; animation: fadeIn 0.2s ease; }
-.modal-content { background: var(--surface); border: 1px solid var(--rim); border-radius: var(--r); width: 90%; max-width: 600px; padding: 24px; box-shadow: 0 10px 40px rgba(0,0,0,0.5); position: relative; max-height: 90vh; overflow-y: auto; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--rim); padding-bottom: 15px; }
-@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-.stat-card { background: var(--panel); border: 1px solid var(--rim); border-radius: 10px; padding: 15px; margin-bottom: 15px; }
-.stat-card h4 { color: var(--silver); font-size: 12px; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 10px; }
-.rank-row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px dashed var(--rim); font-size: 14px; align-items: center;}
-.rank-row:last-child { border-bottom: none; }
-.rank-1 { color: #facc15; font-weight: bold; font-size: 15px;}
-.rank-2 { color: #cbd5e1; font-weight: bold; font-size: 15px;}
-.rank-3 { color: #d97706; font-weight: bold; font-size: 15px;}
+/* elevated cards with color-coded borders */
+.card{
+  background:var(--surface);
+  border:1px solid rgba(226,232,240,.95);
+  border-radius:18px;padding:22px 24px;
+  box-shadow:var(--shadow);
+  min-width:0;
+  transition:border-color .2s ease,box-shadow .2s ease;
+}
+.card:hover{border-color:var(--border2)}
+.card h2{font-size:17px;font-weight:800;letter-spacing:-.015em;margin-bottom:4px;color:var(--text)}
+.sub{font-size:13px;color:var(--text2);margin-bottom:16px;line-height:1.5}
 
-/* Globals */
-.toast{position:fixed;bottom:26px;left:50%;transform:translateX(-50%) translateY(80px);background:var(--panel);border:1px solid var(--rim);color:var(--text);padding:12px 20px;border-radius:11px;font-size:13px;z-index:600;transition:transform .3s;}
-.toast.show{transform:translateX(-50%) translateY(0);}
-.toast.err{border-color:rgba(239,68,68,.5);color:#fca5a5;}
-.logo-row{display:flex;align-items:center;gap:16px;}
-.logo-prev{width:64px;height:64px;border-radius:10px;object-fit:contain;background:var(--panel);border:1.5px solid var(--rim);flex-shrink:0;}
-.logo-ph{width:64px;height:64px;border-radius:10px;background:var(--panel);border:1.5px dashed var(--rim);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:10px;text-align:center;flex-shrink:0;}
-.upload-box{border:1.5px dashed var(--rim);border-radius:10px;padding:12px 16px;cursor:pointer;transition:.2s;position:relative;font-size:13px;color:var(--silver);}
-.upload-box:hover{border-color:var(--gold);}
-.upload-box input{position:absolute;inset:0;opacity:0;cursor:pointer;}
-.upload-box b{color:var(--gold);}
-.select-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;}
-.pill{background:var(--panel);border:1px solid var(--rim);border-radius:20px;padding:6px 13px;font-size:12px;color:var(--silver);cursor:pointer;transition:.2s;font-weight:600;}
-.pill:hover{border-color:var(--gold);color:var(--text);}
-.count-chip{margin-left:auto;font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--gold);}
-.stu-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;max-height:440px;overflow-y:auto;padding:2px;}
-.stu-card{display:flex;align-items:center;gap:11px;background:var(--panel);border:1.5px solid var(--rim);border-radius:11px;padding:9px 11px;cursor:pointer;transition:.15s;}
-.stu-card:hover{border-color:var(--silver);}
-.stu-card.on{border-color:var(--gold);background:rgba(212,168,67,.07);}
-.stu-photo{width:40px;height:40px;border-radius:8px;object-fit:cover;background:var(--rim);flex-shrink:0;}
-.stu-photo-ph{width:40px;height:40px;border-radius:8px;background:var(--rim);display:flex;align-items:center;justify-content:center;font-size:15px;color:var(--muted);flex-shrink:0;}
-.stu-meta{min-width:0;flex:1;}
-.stu-name{font-size:13px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.stu-sub{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.stu-chk{width:18px;height:18px;border-radius:5px;border:1.5px solid var(--rim);flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:11px;color:transparent;}
-.stu-card.on .stu-chk{background:var(--gold);border-color:var(--gold);color:#000;}
-.excel-upload-wrap { position: relative; overflow: hidden; display: inline-block; }
-.excel-upload-wrap input[type=file] { font-size: 100px; position: absolute; left: 0; top: 0; opacity: 0; cursor: pointer; height: 100%; }
+/* Tab-specific card accent strips */
+#t1-heads,#t1-adv{border-top:4px solid var(--indigo);background:linear-gradient(180deg,#fafaff 0%,#ffffff 90px)}
+#tab2 > .card:first-of-type{border-top:4px solid var(--sky);background:linear-gradient(180deg,#f5fbff 0%,#ffffff 95px)}
+#tab2 > .card:first-of-type .btnrow{border-top:1px dashed var(--border2);padding-top:14px}
+#tab2 > .card:nth-of-type(2){border-top:4px solid var(--indigo)}
+#t2-schedules-card{border-top:4px solid var(--brand2);background:linear-gradient(180deg,#f4fdfa 0%,#ffffff 90px)}
+#t3-add{border-top:4px solid var(--brand);background:linear-gradient(180deg,#f4fdf8 0%,#ffffff 100px)}
+#t3-list{border-top:4px solid var(--sky)}
+#tab4 > .card:first-of-type{border-top:4px solid var(--violet);background:linear-gradient(180deg,#faf7ff 0%,#ffffff 90px)}
+
+/* rich tinted KPI summary cards */
+.stat{
+  position:relative;overflow:hidden;
+  background:linear-gradient(135deg,#eef2ff 0%,#e0e7ff 100%);
+  border:1.5px solid #c7d2fe;
+  border-radius:17px;padding:18px 20px 28px;
+  box-shadow:var(--shadow);
+  transition:transform .22s cubic-bezier(.22,1,.36,1),box-shadow .22s ease;
+}
+.stat:hover{transform:translateY(-4px);box-shadow:var(--shadow-lg)}
+.stat::after{
+  content:"₹";position:absolute;right:16px;top:16px;
+  width:34px;height:34px;border-radius:11px;
+  display:flex;align-items:center;justify-content:center;
+  font-size:14px;font-weight:800;color:#fff;
+  background:linear-gradient(135deg,#4f46e5,#6366f1);
+  box-shadow:0 4px 12px rgba(79,70,229,.35);
+}
+.stat::before{
+  content:"";display:block;position:absolute;left:20px;right:20px;bottom:13px;
+  height:6px;border-radius:999px;
+  background-color:rgba(79,70,229,.14);
+  background-image:linear-gradient(90deg,#4f46e5 0%,#818cf8 100%);
+  background-repeat:no-repeat;background-size:100% 100%;
+  transition:background-size .35s cubic-bezier(.22,1,.36,1);
+}
+.stat small{display:block;font-size:11.5px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#3730a3;padding-right:42px}
+.stat b{display:block;font-size:25px;font-weight:800;letter-spacing:-.025em;margin-top:6px;color:#1e1b4b}
+
+.stat.good{
+  background:linear-gradient(135deg,#ecfdf5 0%,#d1fae5 100%);
+  border-color:#a7f3d0;
+}
+.stat.good small{color:#065f46}
+.stat.good b{color:#064e3b}
+.stat.good::after{
+  content:"✓";
+  background:linear-gradient(135deg,#059669,#10b981);
+  box-shadow:0 4px 12px rgba(5,150,105,.35);
+}
+.stat.good::before{
+  background-color:rgba(5,150,105,.15);
+  background-image:linear-gradient(90deg,#059669 0%,#34d399 100%);
+  background-size:78% 100%;
+}
+.stat.good:hover::before{background-size:100% 100%}
+
+.stat.warn{
+  background:linear-gradient(135deg,#fffbeb 0%,#fef3c7 100%);
+  border-color:#fde68a;
+}
+.stat.warn small{color:#92400e}
+.stat.warn b{color:#78350f}
+.stat.warn::after{
+  content:"⏳";
+  background:linear-gradient(135deg,#d97706,#f59e0b);
+  box-shadow:0 4px 12px rgba(217,119,6,.35);
+}
+.stat.warn::before{
+  background-color:rgba(217,119,6,.16);
+  background-image:linear-gradient(90deg,#d97706 0%,#fbbf24 100%);
+  background-size:48% 100%;
+}
+.stat.warn:hover::before{background-size:74% 100%}
+
+.stat.blue{
+  background:linear-gradient(135deg,#eff6ff 0%,#dbeafe 100%);
+  border-color:#bfdbfe;
+}
+.stat.blue small{color:#1e40af}
+.stat.blue b{color:#1e3a8a}
+.stat.blue::after{
+  content:"↗";
+  background:linear-gradient(135deg,#2563eb,#3b82f6);
+  box-shadow:0 4px 12px rgba(37,99,235,.35);
+}
+.stat.blue::before{
+  background-color:rgba(37,99,235,.15);
+  background-image:linear-gradient(90deg,#2563eb 0%,#60a5fa 100%);
+}
+
+/* 4th card in Expenses Due ("Paid in advance") -> Royal Violet */
+#due-stats .stat:nth-child(4){
+  background:linear-gradient(135deg,#f5f3ff 0%,#ede9fe 100%);
+  border-color:#ddd6fe;
+}
+#due-stats .stat:nth-child(4) small{color:#5b21b6}
+#due-stats .stat:nth-child(4) b{color:#4c1d95}
+#due-stats .stat:nth-child(4)::after{
+  content:"★";
+  background:linear-gradient(135deg,#7c3aed,#8b5cf6);
+  box-shadow:0 4px 12px rgba(124,58,237,.35);
+}
+#due-stats .stat:nth-child(4)::before{
+  background-color:rgba(124,58,237,.15);
+  background-image:linear-gradient(90deg,#7c3aed 0%,#a78bfa 100%);
+  background-size:38% 100%;
+}
+#due-stats .stat:nth-child(4):hover::before{background-size:66% 100%}
+
+/* forms & controls */
+.row{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
+.fld{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:700;color:var(--text2);min-width:0;flex:1 1 140px}
+.in{
+  border:1.5px solid var(--border2);border-radius:11px;padding:9px 13px;font-size:14px;
+  background:#fff;width:100%;min-height:42px;
+  box-shadow:0 1px 2px rgba(15,23,42,.03);
+  transition:border-color .16s ease,box-shadow .16s ease;
+}
+.in:hover:not(:disabled):not([readonly]){border-color:#94a3b8}
+.in:focus{border-color:var(--indigo);outline:none;box-shadow:0 0 0 3.5px var(--brand-glow)}
+.in[readonly],.in:disabled{background:var(--surface2);color:var(--text3);cursor:not-allowed}
+select.in{
+  appearance:none;padding-right:34px;cursor:pointer;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%234f46e5' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 11px center;background-size:15px;
+}
+textarea.in{resize:vertical;min-height:68px;line-height:1.45}
+.hint{font-size:12px;color:var(--text3);font-weight:500}
+
+/* buttons */
+.btn{
+  border:0;border-radius:11px;padding:10px 18px;font-size:13.5px;font-weight:700;cursor:pointer;
+  background:linear-gradient(135deg,#059669,#0d9488);color:#fff;white-space:nowrap;
+  box-shadow:0 4px 12px rgba(5,150,105,.28),inset 0 1px 0 rgba(255,255,255,.22);
+  transition:transform .15s ease,box-shadow .15s ease,filter .15s ease;
+}
+.btn:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.04);box-shadow:0 6px 16px rgba(5,150,105,.36)}
+.btn:active:not(:disabled){transform:translateY(0) scale(.985)}
+.btn:disabled{opacity:.55;cursor:not-allowed;box-shadow:none}
+
+#head-form .btn,#adv-form .btn{
+  background:linear-gradient(135deg,#4f46e5,#7c3aed);
+  box-shadow:0 4px 12px rgba(79,70,229,.28),inset 0 1px 0 rgba(255,255,255,.22);
+}
+#head-form .btn:hover,#adv-form .btn:hover{box-shadow:0 6px 16px rgba(79,70,229,.38)}
+
+.btn.blue{
+  background:linear-gradient(135deg,#2563eb,#4f46e5);color:#fff;
+  box-shadow:0 4px 12px rgba(37,99,235,.28),inset 0 1px 0 rgba(255,255,255,.22);
+}
+.btn.blue:hover:not(:disabled){box-shadow:0 6px 16px rgba(37,99,235,.38)}
+
+.btn.ghost{background:#fff;color:var(--indigo);border:1.5px solid var(--indigo-line);box-shadow:var(--shadow-sm)}
+.btn.ghost:hover:not(:disabled){background:var(--indigo-soft);border-color:var(--indigo)}
+
+.btn.danger{background:var(--red-bg);color:var(--red);border:1.5px solid #fecaca;box-shadow:var(--shadow-sm)}
+.btn.danger:hover:not(:disabled){background:#fee2e2;border-color:#f87171}
+.btn.sm{padding:6px 12px;font-size:12px;border-radius:8px}
+
+/* color-coded action buttons by data-act */
+[data-act="pay-head"],[data-act="pay-item"]{
+  background:linear-gradient(135deg,#059669,#10b981)!important;
+  color:#fff!important;border:0!important;
+  box-shadow:0 3px 10px rgba(5,150,105,.28)!important;
+}
+[data-act="pay-head"]:hover,[data-act="pay-item"]:hover{filter:brightness(1.06)}
+
+[data-act="quick-due-head"]{
+  background:var(--sky-soft)!important;color:#0369a1!important;border-color:var(--sky-line)!important;
+}
+[data-act="quick-due-head"]:hover{background:#e0f2fe!important;border-color:#38bdf8!important}
+
+[data-act="open-head-ledger"]{
+  background:var(--violet-soft)!important;color:#6d28d9!important;border-color:var(--violet-line)!important;
+}
+[data-act="open-head-ledger"]:hover{background:#ede9fe!important;border-color:#a78bfa!important}
+
+[data-act="edit-head"],[data-act="edit-adv"],[data-act="edit-schedule"],[data-act="edit-entry"]{
+  background:var(--blue-bg)!important;color:var(--blue)!important;border-color:#bfdbfe!important;
+}
+[data-act="edit-head"]:hover,[data-act="edit-adv"]:hover,[data-act="edit-schedule"]:hover,[data-act="edit-entry"]:hover{
+  background:#dbeafe!important;border-color:#60a5fa!important;
+}
+
+[data-act="toggle-head"],[data-act="toggle-adv"],[data-act="toggle-schedule"]{
+  background:var(--amber-bg)!important;color:var(--amber)!important;border-color:#fde68a!important;
+}
+[data-act="toggle-head"]:hover,[data-act="toggle-adv"]:hover,[data-act="toggle-schedule"]:hover{
+  background:#fef3c7!important;border-color:#fbbf24!important;
+}
+
+[data-act="receipt"]{
+  background:var(--brand-soft)!important;color:var(--brand-ink)!important;border-color:var(--brand-line)!important;
+}
+[data-act="receipt"]:hover{background:#d1fae5!important;border-color:var(--brand)!important}
+
+[data-act="view-bill"]{
+  background:var(--violet-soft)!important;color:#6d28d9!important;border-color:var(--violet-line)!important;
+}
+[data-act="audit"]{
+  background:var(--indigo-soft)!important;color:var(--indigo)!important;border-color:var(--indigo-line)!important;
+}
+#due-report,#e-report,#l-export{
+  background:var(--brand-soft);color:var(--brand-ink);border-color:var(--brand-line);
+}
+#due-report:hover,#e-report:hover,#l-export:hover{background:#d1fae5;border-color:var(--brand)}
+
+/* segmented pill switchers */
+.seg{
+  display:inline-flex;background:#f1f5f9;border:1px solid var(--border2);
+  border-radius:12px;padding:4px;gap:4px;flex-wrap:wrap;
+  box-shadow:inset 0 1px 2px rgba(15,23,42,.05);
+}
+.seg button{
+  border:0;background:transparent;padding:8px 15px;border-radius:9px;
+  font-weight:700;font-size:13px;color:var(--text2);cursor:pointer;
+  transition:all .18s cubic-bezier(.22,1,.36,1);
+}
+.seg button:hover:not(:disabled){color:var(--text);background:rgba(255,255,255,.8)}
+.seg button:active:not(:disabled){transform:scale(.98)}
+.seg button[aria-pressed="true"],.seg button[aria-selected="true"]{
+  background:linear-gradient(135deg,#4f46e5,#6366f1);color:#fff;
+  box-shadow:0 3px 10px rgba(79,70,229,.3);
+}
+#pay-type button[data-type="paid"][aria-pressed="true"]{
+  background:linear-gradient(135deg,#059669,#10b981);
+  box-shadow:0 3px 10px rgba(5,150,105,.3);
+}
+#pay-type button[data-type="adjustment"][aria-pressed="true"]{
+  background:linear-gradient(135deg,#d97706,#f59e0b);
+  box-shadow:0 3px 10px rgba(217,119,6,.3);
+}
+.seg button:disabled{opacity:.45;cursor:not-allowed}
+.subtabs{margin-bottom:18px}
+.sub-wrap{max-width:860px;margin:0 auto}
+#t3-add{max-width:740px;margin:0 auto}
+
+details.more{
+  margin-top:14px;background:var(--indigo-soft);border:1px solid var(--indigo-line);
+  border-radius:12px;padding:11px 14px;transition:all .16s ease;
+}
+details.more[open]{background:#fff;border-color:var(--indigo);box-shadow:var(--shadow-sm)}
+details.more summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--indigo);user-select:none}
+
+.autobox{
+  display:flex;gap:22px;align-items:center;flex-wrap:wrap;
+  background:linear-gradient(135deg,#eef2ff 0%,#ecfdf5 100%);
+  border:1.5px dashed #a5b4fc;border-radius:13px;padding:13px 16px;margin-top:16px;font-size:14px;
+}
+.autobox small{display:block;color:var(--text3);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+.autobox b{font-weight:800;color:var(--indigo-deep)}
+
+/* bill attachment dropzone */
+.att-box{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:4px}
+input[type="file"].in{
+  border-style:dashed;border-color:#a5b4fc;background:var(--indigo-soft);cursor:pointer;padding:7px 10px;
+}
+input[type="file"].in:hover{border-color:var(--indigo);background:#e0e7ff}
+input[type="file"].in::file-selector-button{
+  border:1px solid var(--indigo-line);background:#fff;color:var(--indigo);
+  border-radius:7px;padding:4px 10px;margin-right:10px;font-weight:700;font-size:12px;cursor:pointer;
+}
+.att-prev{display:inline-flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--border2);border-radius:10px;padding:6px 10px;font-size:12px;font-weight:600;box-shadow:var(--shadow-sm)}
+.att-prev img{width:36px;height:36px;object-fit:cover;border-radius:6px;border:1px solid var(--border)}
+
+/* lists + rainbow quick-add chips */
+.li{
+  display:flex;justify-content:space-between;align-items:center;gap:10px;
+  padding:13px 14px;margin:8px 0;border-radius:12px;
+  background:var(--surface2);border:1px solid var(--border);
+  font-size:14px;flex-wrap:wrap;
+  transition:transform .16s ease,background .16s ease,border-color .16s ease,box-shadow .16s ease;
+}
+.li:hover{background:#fff;border-color:var(--indigo-line);transform:translateX(2px);box-shadow:var(--shadow-sm)}
+.li .meta{min-width:0;flex:1 1 240px}
+.li .meta b{font-weight:800;color:var(--text);font-size:14.5px}
+.li .meta small{display:block;color:var(--text3);font-size:12px;font-weight:600;margin-top:3px}
+.li.off{opacity:.58}
+.acts-row{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:13px 0 15px}
+.chip-btn{
+  border:1.5px solid var(--indigo-line);background:var(--indigo-soft);color:var(--indigo);
+  border-radius:999px;padding:5px 13px;font-size:12px;font-weight:700;cursor:pointer;
+  transition:transform .15s ease,box-shadow .15s ease,filter .15s ease;
+}
+.chip-btn:nth-of-type(7n+2){background:var(--brand-soft);color:var(--brand-ink);border-color:var(--brand-line)}
+.chip-btn:nth-of-type(7n+3){background:var(--amber-bg);color:var(--amber);border-color:#fde68a}
+.chip-btn:nth-of-type(7n+4){background:var(--sky-soft);color:#0369a1;border-color:var(--sky-line)}
+.chip-btn:nth-of-type(7n+5){background:var(--violet-soft);color:#6d28d9;border-color:var(--violet-line)}
+.chip-btn:nth-of-type(7n+6){background:#fff1f2;color:#be123c;border-color:#fecdd3}
+.chip-btn:nth-of-type(7n+7){background:#f0fdfa;color:#0f766e;border-color:#99f6e4}
+.chip-btn:hover{transform:translateY(-2px);filter:brightness(.97);box-shadow:0 4px 10px rgba(15,23,42,.1)}
+.chip-btn:active{transform:scale(.97)}
+
+/* tables & color-coded financial columns */
+.tw{overflow-x:auto;border:1px solid var(--border);border-radius:14px;background:#fff}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{
+  text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.055em;
+  color:#334155;font-weight:800;padding:12px 13px;
+  border-bottom:2px solid var(--indigo-line);white-space:nowrap;
+  background:linear-gradient(180deg,#f8fafc 0%,#eef2ff 100%);
+}
+td{padding:12px 13px;border-bottom:1px solid var(--border);vertical-align:top;transition:background .12s ease}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover td{background:rgba(238,242,255,.45)}
+td.n,th.n{text-align:right;white-space:nowrap}
+
+/* Highlight Due, Paid, and Balance columns in Expenses Due table */
+#due-table td:nth-child(3){color:var(--blue);background:rgba(239,246,255,.32)}
+#due-table td:nth-child(4){color:var(--brand-ink);font-weight:700;background:rgba(236,253,245,.35)}
+#due-table td:nth-child(5){color:var(--amber);background:rgba(255,251,235,.42)}
+#due-table td.keep > div > .sm-t{
+  background:linear-gradient(135deg,#f8fafc,#f1f5f9);
+  border:1px solid var(--border2);
+  border-left:3px solid var(--sky);
+  border-radius:9px;
+  padding:7px 11px;
+  line-height:1.55;
+}
+
+tr.click-row{cursor:pointer}
+tr.click-row:hover td{background:var(--indigo-soft)}
+tr.rev td{color:var(--text3);text-decoration:line-through;background:rgba(248,250,252,.7)}
+tr.rev td.keep,tr.rev td:last-child{text-decoration:none}
+tfoot td{font-weight:800;border-top:2px solid var(--indigo-line);border-bottom:0;background:var(--indigo-soft);color:var(--indigo-deep);padding:12px 13px}
+.sm-t{display:block;font-size:12px;color:var(--text3);font-weight:500;text-decoration:none;margin-top:2px}
+
+/* vibrant status pills */
+.pill{
+  display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;
+  font-size:11.5px;font-weight:800;background:var(--surface2);color:var(--text2);
+  border:1px solid var(--border2);white-space:nowrap;
+}
+.pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.pill.due{background:var(--sky-soft);color:#0369a1;border-color:var(--sky-line)}
+.pill.paid,.pill.cleared{background:var(--brand-soft);color:var(--brand-ink);border-color:var(--brand-line)}
+.pill.adjustment,.pill.part,.pill.advance{background:var(--amber-bg);color:var(--amber);border-color:#fde68a}
+.pill.unpaid,.pill.reversed{background:var(--red-bg);color:var(--red);border-color:#fecaca}
+.neg{color:var(--violet);font-weight:800}
+
+.empty{text-align:center;padding:38px 16px;color:var(--text2);font-size:14px}
+.empty b{display:block;color:var(--text);font-size:15.5px;margin-bottom:5px}
+.banner{background:var(--amber-bg);border:1px solid #fde68a;color:var(--amber);border-radius:12px;padding:10px 14px;font-size:13px;font-weight:600;margin-bottom:14px}
+.preview{background:var(--indigo-soft);border:1px solid var(--indigo-line);border-radius:12px;padding:11px 14px;font-size:13px;color:var(--indigo-deep);font-weight:700;margin-top:14px}
+.preview.warn{background:var(--amber-bg);border-color:#fde68a;color:var(--amber)}
+.pager{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:14px;font-size:13px;font-weight:600;color:var(--text2)}
+.btnrow{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:16px}
+.chk{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:700;color:var(--text);min-height:36px}
+.chk input{width:18px;height:18px;accent-color:var(--indigo)}
+
+/* modal + toast */
+.ov{
+  position:fixed;inset:0;background:rgba(15,23,42,.55);backdrop-filter:blur(5px);
+  z-index:100;display:flex;align-items:center;justify-content:center;padding:18px;
+  animation:fadeBg .18s ease;
+}
+.md{
+  background:#fff;border:1px solid var(--indigo-line);border-top:4px solid var(--indigo);
+  border-radius:18px;max-width:520px;width:100%;max-height:90vh;overflow:auto;padding:24px 26px;
+  box-shadow:0 24px 60px -12px rgba(15,23,42,.38);
+  animation:modalPop .22s cubic-bezier(.22,1,.36,1);
+}
+@keyframes fadeBg{from{opacity:0}to{opacity:1}}
+@keyframes modalPop{from{opacity:0;transform:scale(.96) translateY(8px)}to{opacity:1;transform:none}}
+.md h3{font-size:17.5px;font-weight:800;letter-spacing:-.015em;margin-bottom:4px;color:var(--text)}
+.md .stack{display:flex;flex-direction:column;gap:13px;margin:16px 0}
+.md .acts{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+.tl{border-left:3px solid var(--indigo-line);margin:14px 0 0 6px;padding-left:15px}
+.tl div{margin-bottom:13px;font-size:13px}
+.toast{
+  position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(20px);
+  background:linear-gradient(135deg,#1e1b4b,#0f172a);color:#fff;padding:12px 20px;border-radius:12px;
+  font-size:13.5px;font-weight:600;opacity:0;pointer-events:none;
+  box-shadow:0 12px 30px rgba(15,23,42,.35);
+  transition:opacity .25s ease,transform .25s cubic-bezier(.22,1,.36,1);
+  z-index:200;max-width:92vw;
+}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.toast.error{background:#b91c1c}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid #cbd5e1;border-top-color:var(--indigo);border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.toast,.spin,.xpanel,.md,.ov,.stat,.btn,.xtab,.li,.chip-btn{transition:none!important;animation:none!important;transform:none!important}}
+
+/* tour */
+.tour-root{position:fixed;inset:0;z-index:300}
+.tour-dim{position:absolute;inset:0;background:rgba(15,23,42,.62)}
+.tour-hl{position:fixed;border-radius:14px;box-shadow:0 0 0 9999px rgba(15,23,42,.62),0 0 0 3px #818cf8;pointer-events:none;transition:top .25s,left .25s,width .25s,height .25s}
+.tour-tip{position:fixed;background:#fff;border-top:4px solid var(--indigo);border-radius:16px;padding:18px 20px;width:min(410px,calc(100vw - 24px));box-shadow:0 20px 55px rgba(0,0,0,.45);z-index:301}
+.tour-tip.center{top:50%;left:50%;transform:translate(-50%,-50%)}
+.tour-step{font-size:11.5px;font-weight:800;color:var(--indigo);text-transform:uppercase;letter-spacing:.06em}
+.tour-tip h3{font-size:17px;font-weight:800;margin:4px 0 6px}
+.tour-tip p{font-size:14px;line-height:1.55;color:#334155}
+.tour-acts{display:flex;gap:8px;justify-content:space-between;align-items:center;margin-top:15px;flex-wrap:wrap}
+.tour-acts .grp{display:flex;gap:8px}
+@media(prefers-reduced-motion:reduce){.tour-hl{transition:none}}
+
+/* receipt */
+.rc-ov{position:fixed;inset:0;background:rgba(15,23,42,.6);backdrop-filter:blur(4px);z-index:150;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:22px}
+.rc-wrap{background:#fff;border-radius:16px;max-width:660px;width:100%;padding:20px;box-shadow:0 24px 60px rgba(0,0,0,.35);animation:modalPop .22s cubic-bezier(.22,1,.36,1)}
+.rc-actions{display:flex;gap:10px;justify-content:flex-end;margin-bottom:12px;flex-wrap:wrap}
+.rc-sheet{border:2px solid #0f172a;padding:20px 22px;color:#000;font-size:14px;page:receipt}
+.rc-head{text-align:center;border-bottom:2px solid #0f172a;padding-bottom:10px;margin-bottom:12px}
+.rc-head h2{font-size:20px;font-weight:800}
+.rc-head small{display:block;font-size:12px;color:#334155}
+.rc-title{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;margin:6px 0 10px;font-weight:800;font-size:15px;text-transform:uppercase;letter-spacing:.04em}
+.rc-title span{font-size:13px;text-transform:none;letter-spacing:0;font-weight:700}
+.rc-void{border:2px solid #b91c1c;color:#b91c1c;font-weight:800;padding:8px 12px;margin-bottom:10px;text-align:center;font-size:13px}
+.rc-table{width:100%;border-collapse:collapse}
+.rc-table td{padding:6px 4px;border-bottom:1px solid #cbd5e1;vertical-align:top;font-size:14px}
+.rc-table td:first-child{width:34%;font-weight:700;color:#334155}
+.rc-amt{font-size:22px;font-weight:800}
+.rc-sign{display:flex;gap:18px;margin-top:38px}
+.rc-sign div{flex:1;border-top:1.5px solid #000;padding-top:5px;text-align:center;font-size:12px;font-weight:700}
+.rc-sign small{display:block;font-weight:500;color:#334155;min-height:15px}
+.rc-foot{margin-top:14px;font-size:11px;color:#475569;text-align:center}
+@page receipt{size:A5 portrait;margin:10mm}
+@media print{
+  body.has-receipt .xh,body.has-receipt .xc,body.has-receipt .toast{display:none!important}
+  body.has-receipt .rc-ov{position:static;background:none;backdrop-filter:none;padding:0;display:block;overflow:visible}
+  body.has-receipt .rc-wrap{box-shadow:none;max-width:none;padding:0;border-radius:0}
+  body.has-receipt .rc-actions{display:none!important}
+}
+
+/* print: only the ledger/report area */
+.print-only{display:none}
+@media print{
+  .xh,.xtabs,.no-print,.toast,.btn,.seg,.row.filters{display:none!important}
+  body{background:#fff;background-image:none}.xc{max-width:none;padding:0}.card,.tw{box-shadow:none;border:0;padding:0}
+  .print-only{display:block;margin-bottom:12px}
+  .xpanel:not(.printing){display:none!important}
+  th,td{font-size:11px}
+}
 </style>
 </head>
 <body>
-<div class="hdr">
-  <button class="hdr-back" onclick="goDashboard()">← Back</button>
-  <div class="hdr-mark">E</div>
-  <div class="hdr-title">Exam Management</div>
-  <div class="hdr-badge">Premium</div>
-</div>
 
-<div class="main">
-  <!-- MAIN TABS -->
-  <div class="tabs-nav">
-    <button class="tab-btn active" onclick="switchTab('tab-admit', this)">Admit Cards</button>
-    <button class="tab-btn" onclick="switchTab('tab-report', this)">Exam & Report Cards</button>
+<header class="xh">
+  <div class="xh-l">
+    <button class="xh-back" id="btn-back" type="button">← Back</button>
+    <h1>🧾 Expense Management</h1>
+  </div>
+  <div class="xh-r">
+    <button class="xh-back" id="btn-tour" type="button" title="Quick guided tour">? Tour</button>
+    <span class="xh-badge" id="who-badge">Loading…</span>
+    <span class="xh-badge" id="fy-badge"></span>
+  </div>
+</header>
+
+<main class="xc">
+  <nav class="xtabs" role="tablist" aria-label="Expense sections" id="tabs">
+    <button class="xtab" role="tab" id="tab1-btn" data-tab="1" aria-selected="false" aria-controls="tab1" hidden>Expense Heads</button>
+    <button class="xtab" role="tab" id="tab2-btn" data-tab="2" aria-selected="false" aria-controls="tab2" hidden>Expenses Due</button>
+    <button class="xtab" role="tab" id="tab3-btn" data-tab="3" aria-selected="false" aria-controls="tab3" hidden>Expenses Paid</button>
+    <button class="xtab" role="tab" id="tab4-btn" data-tab="4" aria-selected="false" aria-controls="tab4" hidden>Ledger</button>
+  </nav>
+
+  <div id="loading" class="empty"><span class="spin"></span>Loading Expense Management…</div>
+  <div id="denied" class="card empty" hidden>
+    <b>🔒 Access restricted</b>
+    <span id="denied-msg">You do not have permission to use Expense Management. Please ask the administrator.</span>
   </div>
 
-  <!-- TAB 1: ADMIT CARDS -->
-  <div id="tab-admit" class="tab-content active">
+  <!-- ═════════ TAB 1: HEADS & ADVISED-BY ═════════ -->
+  <section class="xpanel" id="tab1" role="tabpanel" aria-labelledby="tab1-btn" hidden>
+    <div class="sub-wrap">
+      <div class="seg subtabs" role="tablist" aria-label="Setup sections" id="t1-subtabs">
+        <button type="button" role="tab" data-sub="heads" aria-selected="true">Heads</button>
+        <button type="button" role="tab" data-sub="adv" aria-selected="false">Advised by</button>
+      </div>
+
+      <div class="card" id="t1-heads">
+        <h2>Expense heads</h2>
+        <p class="sub">Categories you spend on (e.g. Salary, Installment, Diesel, Electricity).</p>
+        <form class="row" id="head-form" autocomplete="off">
+          <label class="fld" style="flex:2 1 200px">Head name<input class="in" id="head-name" maxlength="80" placeholder="e.g. Electricity" required></label>
+          <button class="btn" type="submit">Add head</button>
+        </form>
+        <div class="chips" id="head-suggest"></div>
+        <input class="in" id="head-search" type="search" placeholder="Search heads by name…" aria-label="Search heads" style="margin:8px 0">
+        <label class="hint" style="display:inline-flex;align-items:center;gap:6px;margin-bottom:8px;cursor:pointer"><input type="checkbox" id="head-inactive" style="accent-color:var(--indigo)"> Show inactive</label>
+        <div id="head-list"></div>
+      </div>
+
+      <div class="card" id="t1-adv" hidden>
+        <h2>Advised by</h2>
+        <p class="sub">Who approved or advised a payment. Once added, selecting one is required when recording payments.</p>
+        <form class="row" id="adv-form" autocomplete="off">
+          <label class="fld">Name<input class="in" id="adv-name" maxlength="80" placeholder="e.g. Principal" required></label>
+          <button class="btn" type="submit">Add</button>
+        </form>
+        <div id="adv-list" style="margin-top:10px"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════ TAB 2: EXPENSES DUE ═════════ -->
+  <section class="xpanel" id="tab2" role="tabpanel" aria-labelledby="tab2-btn" hidden>
+    <div class="card no-print" style="margin-bottom:18px">
+      <div class="row">
+        <label class="fld" style="flex:0 1 180px">Month<input class="in" type="month" id="due-month"></label>
+        <div class="seg" id="due-presets" role="group" aria-label="Quick month">
+          <button type="button" data-preset="last" aria-pressed="false">Last month</button>
+          <button type="button" data-preset="this" aria-pressed="true">This month</button>
+          <button type="button" data-preset="next" aria-pressed="false">Next month</button>
+        </div>
+        <label class="fld" style="flex:0 1 240px">Head<select class="in" id="due-head"><option value="">All heads</option></select></label>
+        <label class="fld" style="flex:1 1 180px">Search<input class="in" type="search" id="due-q" placeholder="Search head or description…"></label>
+      </div>
+      <div class="btnrow">
+        <button class="btn ghost" type="button" id="due-report">Get Report (Excel)</button>
+        <button class="btn ghost" type="button" id="due-print">Print</button>
+        <button class="btn blue" type="button" id="due-add-onetime">+ Add due (One-time)</button>
+        <button class="btn" type="button" id="due-add-auto">+ Add due (Automatic)</button>
+      </div>
+    </div>
+
+    <div class="print-only" id="due-print-head"></div>
+    <div class="grid g4" style="margin-bottom:18px" id="due-stats"></div>
+
     <div class="card">
-      <div class="card-title">🏫 School Header</div>
-      <div class="card-sub">This appears on every admit card and report card.</div>
-      <div class="grid2">
-        <div class="fg"><label>School Name</label><input type="text" id="sch-name"></div>
-        <div class="fg"><label>Address (one line)</label><input type="text" id="sch-addr"></div>
-        <div class="fg"><label>Phone</label><input type="tel" id="sch-phone"></div>
-        <div class="fg"><label>Email</label><input type="email" id="sch-email"></div>
+      <h2>Month position by head</h2>
+      <p class="sub" id="due-table-sub">Previous balance + this month’s due − paid = remaining balance.</p>
+      <div class="tw" id="due-table"></div>
+    </div>
+
+    <div class="card no-print" style="margin-top:18px" id="t2-schedules-card">
+      <div style="margin-bottom:12px">
+        <h2 style="margin:0">Automatic monthly dues (Schedules)</h2>
+        <p class="sub" style="margin:3px 0 0">Recurring rules that automatically create dues every month on their scheduled date.</p>
       </div>
-      <div class="section-label" style="font-size:12px;color:var(--silver);font-weight:500;margin-bottom:5px;">Logo</div>
-      <div class="logo-row">
-        <img id="logo-prev" class="logo-prev" style="display:none" alt="logo">
-        <div id="logo-ph" class="logo-ph">No logo</div>
-        <div style="flex:1">
-          <div class="upload-box">Click to upload a logo &nbsp;·&nbsp; <b>PNG/JPG</b>
-            <input type="file" id="logo-file" accept="image/*" onchange="onLogoPick(event)">
+      <div class="tw" id="t2-schedules-table"></div>
+    </div>
+  </section>
+
+  <!-- ═════════ TAB 3: EXPENSES PAID ═════════ -->
+  <section class="xpanel" id="tab3" role="tabpanel" aria-labelledby="tab3-btn" hidden>
+    <div class="seg subtabs" role="tablist" aria-label="Payment sections" id="t3-subtabs">
+      <button type="button" role="tab" data-sub="add" aria-selected="true">Add payment</button>
+      <button type="button" role="tab" data-sub="list" aria-selected="false">Payment list</button>
+    </div>
+
+    <div>
+      <div class="card" id="t3-add">
+        <h2>Record a payment</h2>
+        <p class="sub">The date, time and your name are added automatically.</p>
+        <div class="seg" role="group" aria-label="Entry type" id="pay-type">
+          <button type="button" data-type="paid" aria-pressed="true">Cash / bank payment</button>
+          <button type="button" data-type="adjustment" aria-pressed="false">Non-cash adjustment</button>
+        </div>
+
+        <form id="pay-form" style="margin-top:16px" autocomplete="off">
+          <div class="row">
+            <label class="fld">Head<select class="in" id="p-head" required></select></label>
+            <label class="fld">Amount<input class="in" id="p-amount" inputmode="decimal" placeholder="₹" required></label>
           </div>
-          <div style="font-size:11px;color:var(--muted);margin-top:6px">Used on every card.</div>
-        </div>
-      </div>
-    </div>
-    <div class="card">
-      <div class="card-title">🎓 Select Class</div>
-      <div class="grid2">
-        <div class="fg"><label>Class</label><select id="class-sel"><option value="">Select...</option></select></div>
-        <div class="fg" style="display:flex;align-items:flex-end"><button class="btn btn-gold" style="width:100%" id="load-btn" onclick="loadStudents()">Load Students</button></div>
-      </div>
-    </div>
-    <div class="card" id="stu-panel" style="display:none">
-      <div class="select-bar">
-        <span class="pill" onclick="selectAll(true)">Select all</span>
-        <span class="pill" onclick="selectAll(false)">Clear</span>
-        <span class="count-chip" id="sel-count">0 selected</span>
-      </div>
-      <div class="stu-grid" id="stu-grid"></div>
-      <div class="foot-actions">
-        <button class="btn btn-gold" id="gen-btn" onclick="onGenerate()">🖨️ Generate Admit Cards</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- TAB 2: EXAM & REPORT CARDS WORKFLOW -->
-  <div id="tab-report" class="tab-content">
-    
-    <!-- SUB TABS NAVIGATION -->
-    <div class="sub-tabs-nav">
-      <button class="sub-tab-btn active" onclick="switchSubTab('sub-setup', this)">⚙️ 1. Exam Setup</button>
-      <button class="sub-tab-btn" onclick="switchSubTab('sub-marks', this)">📝 2. Marks Entry</button>
-      <button class="sub-tab-btn" onclick="switchSubTab('sub-tabulation', this)">📊 3. Tabulation</button>
-      <button class="sub-tab-btn" onclick="switchSubTab('sub-print', this)">🖨️ 4. Print Report Cards</button>
-    </div>
-
-    <!-- SUB-TAB 1: EXAM SETUP (ULTRA CLEAN WORKFLOW) -->
-    <div id="sub-setup" class="sub-content active">
-      
-      <!-- DYNAMIC GRADING SCALE CARD -->
-      <div class="card">
-        <div class="card-title">⚖️ Global Grading Scale</div>
-        <div class="card-sub">Define the percentage ranges for grades. This automatically calculates grades in Tabulation and Report Cards.</div>
-        
-        <div style="background:rgba(255,255,255,0.02); padding:12px; border-radius:10px; border:1px solid var(--rim); margin-bottom:15px;">
-          <div style="display:flex; gap:10px; align-items:end; flex-wrap:wrap;">
-            <div style="flex:1; min-width:80px;"><label>Min %</label><input type="number" id="g-min" placeholder="e.g. 91"></div>
-            <div style="flex:1; min-width:80px;"><label>Max %</label><input type="number" id="g-max" placeholder="e.g. 100"></div>
-            <div style="flex:1; min-width:80px;"><label>Grade</label><input type="text" id="g-grade" placeholder="e.g. A1"></div>
-            <div style="flex:2; min-width:120px;"><label>Remark (Optional)</label><input type="text" id="g-remark" placeholder="e.g. Outstanding"></div>
-            <button class="btn btn-ghost" style="padding:11px 20px;" onclick="addGradeRule()">Add</button>
+          <label class="fld" style="margin-top:14px">Description<input class="in" id="p-desc" maxlength="200" placeholder="e.g. Bus 0899 installment or Diesel for generator" required></label>
+          <div class="row" style="margin-top:14px">
+            <label class="fld">Advised by<select class="in" id="p-adv"></select></label>
+            <label class="fld"><span id="p-remark-label">Remarks (optional)</span><input class="in" id="p-remark" maxlength="500" placeholder="Anything extra worth remembering"></label>
           </div>
-        </div>
 
-        <div id="grading-scale-list" style="background:var(--panel); border:1px solid var(--rim); border-radius:10px; padding:6px; max-height: 250px; overflow-y: auto;">
-           <!-- Dynamic Grade List Injected Here -->
-        </div>
-      </div>
-
-      <!-- CREATE / MANAGE TERMS CARD -->
-      <div class="card">
-        <div class="card-title">⚙️ Manage Exam Structure</div>
-        <div class="card-sub">Select a class below to build or manage its exam terms. Use the ⚙️ icon to override max marks for specific subjects.</div>
-        
-        <div class="grid2">
-          <div class="fg">
-             <label>Select Class</label>
-             <select id="s-class-sel" onchange="loadExistingSetups()"><option value="">Select...</option></select>
-          </div>
-        </div>
-
-        <!-- Create/Edit Form Box -->
-        <div style="background:var(--panel); padding:16px; border-radius:10px; border:1px solid var(--rim); margin-bottom:20px;">
-            <div class="fg" style="margin-bottom:20px;">
-               <label>Term Name (e.g., "Term-1(100 Marks)")</label>
-               <input type="text" id="s-term-name" placeholder="Term-1(100 Marks)">
+          <details class="more">
+            <summary>More options (payment mode, bill attachment, bill no., back-date)</summary>
+            <div class="row" style="margin-top:12px">
+              <label class="fld" id="p-mode-wrap">Mode
+                <select class="in" id="p-mode">
+                  <option value="cash">Cash</option>
+                  <option value="bank">Bank transfer</option>
+                  <option value="upi">UPI</option>
+                  <option value="cheque">Cheque</option>
+                  <option value="other">Other</option>
+                </select>
+              </label>
+              <label class="fld">Bill / transaction no.<input class="in" id="p-ref" maxlength="80"></label>
             </div>
-
-            <div id="s-cols-container" style="margin-bottom:16px;">
-              <label style="color:var(--gold); margin-bottom:10px;">Assessments for this Term</label>
-              <!-- Rows injected here -->
-            </div>
-            
-            <button class="btn btn-ghost" onclick="addSetupColumn()" style="margin-bottom: 20px;">+ Add Assessment Column</button>
-            
-            <div class="foot-actions" style="border-top:1px solid var(--rim); padding-top:16px;">
-              <button class="btn btn-gold" id="btn-save-setup" onclick="saveExamSetup()">💾 Save Term</button>
-            </div>
-        </div>
-        
-        <!-- Existing Terms & Master Clone Box -->
-        <div id="existing-setups-card" style="display:none;">
-          <label style="color:var(--gold); font-size:14px; font-weight:600; margin-bottom:10px; display:block;">📋 Existing Terms for this Class</label>
-          <div id="s-list" style="font-size:13px; margin-bottom: 20px;"></div>
-          
-          <!-- MULTI-TERM / MULTI-CLASS CLONE BOX -->
-          <div style="padding: 16px; background: rgba(212,168,67,0.05); border-radius: 10px; border: 1px dashed var(--gold);">
-              <label style="color:var(--gold); font-weight:700; margin-bottom:10px; display:block; font-size:15px;">⚡ Clone Structures to Other Classes</label>
-              
-              <div class="grid2">
-                 <div>
-                    <label style="color:var(--silver); font-size:12px; margin-bottom:8px; display:flex; justify-content:space-between;">
-                        1. Select Terms to Clone 
-                        <span style="color:var(--gold); cursor:pointer;" onclick="toggleCloneTerms()">Toggle All</span>
-                    </label>
-                    <div id="clone-term-container" style="max-height:120px; overflow-y:auto; background:var(--surface); border:1px solid var(--rim); border-radius:6px; padding:10px; display:flex; flex-direction:column; gap:6px;">
-                        <!-- Term checkboxes injected dynamically -->
-                    </div>
-                 </div>
-                 
-                 <div>
-                    <label style="color:var(--silver); font-size:12px; margin-bottom:8px; display:flex; justify-content:space-between;">
-                        2. Select Target Classes 
-                        <span style="color:var(--gold); cursor:pointer;" onclick="toggleCloneClasses()">Toggle All</span>
-                    </label>
-                    <div id="clone-class-container" style="max-height:120px; overflow-y:auto; background:var(--surface); border:1px solid var(--rim); border-radius:6px; padding:10px; display:flex; flex-direction:column; gap:6px;">
-                        <!-- Class checkboxes injected on load -->
-                    </div>
-                 </div>
+            <div class="fld" style="margin-top:12px">
+              <span>Bill / approval image (optional)</span>
+              <div class="att-box">
+                <input class="in" type="file" id="p-att" accept="image/*" style="flex:1 1 200px">
+                <div id="p-att-preview" hidden></div>
               </div>
-
-              <div style="margin-top:15px;">
-                  <button class="btn btn-gold" style="padding:8px 16px; font-size:13px;" onclick="cloneStructureToClasses()">⚡ Clone Selected Terms</button>
-              </div>
-          </div>
-
-        </div>
-
-      </div>
-    </div>
-
-    <!-- SUB-TAB 2: MARKS ENTRY -->
-    <div id="sub-marks" class="sub-content">
-      <div class="card">
-        <div class="card-title">📝 Step 2: Marks Entry & Excel Upload</div>
-        <div class="card-sub">Marks are automatically saved to the cloud as you type. <b>Pro Tip:</b> Use the arrow keys on your keyboard to navigate the grid instantly.</div>
-        <div class="grid2" style="grid-template-columns: 1fr 1fr 1fr; gap: 14px;">
-          <div class="fg"><label>Class</label><select id="m-class-sel" onchange="onMarksClassChange()"><option value="">Select...</option></select></div>
-          <div class="fg"><label>Subject</label><select id="m-subject-sel"><option value="">Select Class First...</option></select></div>
-          <div class="fg"><label>Exam Term</label><select id="m-setup-sel"><option value="">Select Class First...</option></select></div>
-        </div>
-        <div class="foot-actions" style="margin-top: 5px;">
-          <button class="btn btn-gold" id="btn-load-grid" onclick="loadMarksGrid()">Load Grid</button>
-          <button class="btn btn-ghost" onclick="downloadExcelTemplate()">📥 Download Excel Template</button>
-          <div class="excel-upload-wrap">
-            <button class="btn btn-ghost">📤 Upload Excel File</button>
-            <input type="file" accept=".xlsx, .xls" onchange="handleExcelUpload(event)">
-          </div>
-        </div>
-        
-        <div id="marks-grid-panel" style="display:none; animation: fadeUp 0.3s ease; margin-top: 20px; border-top: 1px solid var(--rim); padding-top: 20px;">
-          <div class="card-title" style="margin-bottom: 15px; font-size: 16px; display:flex; align-items:center;">
-            ✏️ Enter Marks
-            <button class="btn-ghost" style="margin-left: 15px; padding: 6px 12px; font-size: 12px; border-radius: 6px;" onclick="showAnalytics()">📊 View Analytics</button>
-            <span id="m-max-label" style="font-size:13px; color:var(--gold); background:rgba(212,168,67,0.1); padding:4px 10px; border-radius:20px; border:1px solid rgba(212,168,67,0.3); margin-left:auto;"></span>
-          </div>
-          <div style="max-height: 500px; overflow-y: auto; border: 1.5px solid var(--rim); border-radius: 10px;">
-            <table class="marks-table" id="marks-table">
-              <thead id="marks-thead"></thead>
-              <tbody id="marks-tbody"></tbody>
-            </table>
-          </div>
-          <div class="foot-actions" style="margin-top:20px; align-items: center;">
-            <button class="btn btn-gold" id="btn-save-marks" onclick="saveMarksGrid()">💾 Force Save All</button>
-            <span id="auto-save-text" style="font-size: 13px; color: var(--silver); margin-left: 10px; font-weight: 500;">☁️ Cloud Sync Active</span>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- SUB-TAB 3: TABULATION REGISTER -->
-    <div id="sub-tabulation" class="sub-content">
-      <div class="card">
-        <div class="card-title">📊 Step 3: Tabulation Register (Broadsheet)</div>
-        <div class="card-sub">Review overall class performance, spot missing data, and export broadsheets before printing report cards. Combine multiple terms to see cumulative results!</div>
-        <div class="grid2">
-          <div class="fg"><label>Class</label><select id="tabu-class-sel" onchange="onTabuClassChange()"><option value="">Select...</option></select></div>
-          <div class="fg" style="margin:0;">
-            <label style="color:var(--gold);">Select Terms to Include</label>
-            <div id="tabu-terms-container" style="max-height:160px; overflow-y:auto; margin-top:5px; display:flex; flex-direction:column; gap:6px; background:var(--panel); border:1.5px solid var(--rim); border-radius:10px; padding:10px;">
-              <span style="color:var(--muted)">Select a class first.</span>
             </div>
-          </div>
-        </div>
-        <div class="foot-actions" style="margin-top: 15px;">
-          <button class="btn btn-gold" id="btn-load-tabu" onclick="loadTabulation()">Load Tabulation</button>
-          <button class="btn btn-ghost" id="btn-export-tabu-excel" style="display:none;" onclick="exportTabulationExcel()">📥 Export Excel</button>
-          <button class="btn btn-ghost" id="btn-export-tabu-pdf" style="display:none;" onclick="printTabulationPDF()">🖨️ Print PDF</button>
-        </div>
+            <label class="fld" style="margin-top:12px" id="p-date-wrap" hidden>Back-date (owner only)<input class="in" type="date" id="p-date"></label>
+          </details>
 
-        <div id="tabu-grid-panel" style="display:none; margin-top: 20px; border-top: 1px solid var(--rim); padding-top: 20px; overflow-x: auto;">
-          <!-- Live preview table goes here -->
-        </div>
-      </div>
-    </div>
-
-    <!-- SUB-TAB 4: REPORT CARDS -->
-    <div id="sub-print" class="sub-content">
-      
-      <!-- TEMPLATE GALLERY (HIDDEN) -->
-      <div class="card">
-        <div class="card-title">🎨 Select Report Card Design</div>
-        <div class="card-sub">Choose a structural layout for your final printed report cards. Your original "Acme Classic" is available right here, alongside 5 brand new radical designs!</div>
-        
-        <div class="tpl-grid">
-          <div class="tpl-card active" data-tpl="classic" onclick="selectTemplate(this)">
-            <div class="tpl-icon">🏫</div>
-            <div class="tpl-name">The Original Classic</div>
-            <div class="tpl-desc">The original maroon-themed landscape layout.</div>
+          <div class="autobox" aria-live="polite">
+            <div><small>Date &amp; time</small><b id="p-when"></b></div>
+            <div><small>Entered by</small><b id="p-entered"></b></div>
+            <span class="pill paid">automatic</span>
           </div>
-          <div class="tpl-card" data-tpl="split" onclick="selectTemplate(this)">
-            <div class="tpl-icon">🏢</div>
-            <div class="tpl-name">Corporate Split</div>
-            <div class="tpl-desc">30/70 Left-Sidebar layout. Ultra premium.</div>
-          </div>
-          <div class="tpl-card" data-tpl="ivy" onclick="selectTemplate(this)">
-            <div class="tpl-icon">📜</div>
-            <div class="tpl-name">Ivy League</div>
-            <div class="tpl-desc">Portrait format, double borders, serif fonts.</div>
-          </div>
-          <div class="tpl-card" data-tpl="dashboard" onclick="selectTemplate(this)">
-            <div class="tpl-icon">💻</div>
-            <div class="tpl-name">SaaS Dashboard</div>
-            <div class="tpl-desc">Portrait format with modern KPI statistic cards.</div>
-          </div>
-          <div class="tpl-card" data-tpl="visual" onclick="selectTemplate(this)">
-            <div class="tpl-icon">📊</div>
-            <div class="tpl-name">Visual Infographic</div>
-            <div class="tpl-desc">Landscape format with live grade progress bars.</div>
-          </div>
-          <div class="tpl-card" data-tpl="board" onclick="selectTemplate(this)">
-            <div class="tpl-icon">📋</div>
-            <div class="tpl-name">CBSE Standard</div>
-            <div class="tpl-desc">Traditional dense grid box format. Very formal.</div>
-          </div>
-        </div>
+          <div class="preview" id="p-preview" hidden></div>
+          <div class="row" style="margin-top:16px"><button class="btn" type="submit" id="p-save">Save payment</button></div>
+          <div class="preview" id="p-last" hidden style="margin-top:14px"></div>
+        </form>
       </div>
 
-      <div class="card" style="border-color: rgba(212,168,67,0.3); background: rgba(212,168,67,0.02);">
-        <div class="card-title" style="color: var(--gold);">🖨️ Step 4: Generate Final Report Cards</div>
-        
-        <div class="grid2" style="grid-template-columns: 1fr;">
-          <div class="fg" style="margin-bottom:0;">
-            <label style="display:flex; justify-content:space-between;">
-              Select Class(es)
-              <span style="color:var(--gold); cursor:pointer; font-weight:700; font-size:11px;" onclick="rcSelectAllClasses()">Toggle All</span>
-            </label>
-            <div id="rc-class-container" style="max-height:160px; overflow-y:auto; background:var(--panel); border:1.5px solid var(--rim); border-radius:10px; padding:10px; display:flex; flex-direction:column; gap:6px;">
-               <span style="color:var(--muted)">Loading classes...</span>
-            </div>
+      <div class="card" id="t3-list" hidden>
+        <h2>Entries</h2>
+        <p class="sub" id="ent-sub">Every payment, due and adjustment, newest first.</p>
+        <div id="ent-banner"></div>
+        <div class="print-only" id="e-print-head"></div>
+        <div class="row filters" style="margin-bottom:12px">
+          <div class="seg" id="e-presets" role="group" aria-label="Date range">
+            <button type="button" data-preset="today" aria-pressed="true">Today</button>
+            <button type="button" data-preset="yesterday" aria-pressed="false">Yesterday</button>
+            <button type="button" data-preset="last7" aria-pressed="false">Last 7 days</button>
+            <button type="button" data-preset="month" aria-pressed="false">This month</button>
+            <button type="button" data-preset="all" aria-pressed="false">All time</button>
           </div>
+          <span style="flex:1"></span>
+          <button class="btn ghost" type="button" id="e-report">Get Report (Excel)</button>
+          <button class="btn ghost" type="button" id="e-print">Print</button>
         </div>
-
-        <div class="grid2" style="background:var(--panel); padding:16px; border-radius:10px; border:1px solid var(--rim); margin-bottom:16px; margin-top:16px;">
-          <div class="fg" style="margin:0;">
-            <label style="color:var(--gold);">Select Terms to Include</label>
-            <div id="rc-terms-container" style="max-height:160px; overflow-y:auto; margin-top:10px; display:flex; flex-direction:column; gap:6px;">
-              <span style="color:var(--muted)">Select at least one class.</span>
-            </div>
-          </div>
-          <div class="fg" style="margin:0;">
-            <label style="color:var(--gold);">Select Subjects to Include</label>
-            <div id="rc-subjects-container" style="max-height:160px; overflow-y:auto; margin-top:10px; display:flex; flex-direction:column; gap:6px;">
-              <span style="color:var(--muted)">Select at least one class.</span>
-            </div>
-          </div>
+        <div class="row filters" style="margin-bottom:14px">
+          <label class="fld" style="flex:0 1 140px">From<input class="in" type="date" id="e-from"></label>
+          <label class="fld" style="flex:0 1 140px">To<input class="in" type="date" id="e-to"></label>
+          <label class="fld">Head
+            <select class="in" id="e-head">
+              <option value="">All heads</option>
+            </select>
+          </label>
+          <label class="fld">Show
+            <select class="in" id="e-type">
+              <option value="money" selected>Money paid (payments + adjustments)</option>
+              <option value="due">Dues only</option>
+              <option value="paid">Cash / bank payments only</option>
+              <option value="adjustment">Adjustments only</option>
+              <option value="">Everything</option>
+            </select>
+          </label>
+          <label class="fld" id="e-by-wrap">Entered by
+            <select class="in" id="e-by">
+              <option value="">All entries</option>
+            </select>
+          </label>
+          <label class="fld" style="flex:2 1 160px">Search<input class="in" type="search" id="e-q" placeholder="Head, description, voucher"></label>
         </div>
-
-        <div class="grid2" style="grid-template-columns: 1fr;">
-          <div class="fg" style="margin-bottom:0;">
-            <label>Grading Scale Text <span style="color:var(--gold);">(Auto-generated from your Global Grading Scale)</span></label>
-            <input type="text" id="rc-scale-text" readonly style="opacity:0.6; cursor:not-allowed;">
-          </div>
-        </div>
-        
-       <div class="grid2" style="grid-template-columns: 1fr 1fr 1fr 1fr; margin-top:16px;">
-          <div class="fg"><label>Academic Session</label><input type="text" id="rc-session-text" value="2026-27"></div>
-          <div class="fg"><label>Issue Date</label><input type="text" id="rc-date-text" value="___________"></div>
-          <div class="fg"><label>Promotion Text</label><input type="text" id="rc-promo-text" value="Promoted to Class ___________"></div>
-          <div class="fg"><label>Re-open Text</label><input type="text" id="rc-reopen-text" value="School reopens on ___________"></div>
-       </div>
-
-        <div class="foot-actions" style="margin-top: 20px; border-top:1px solid var(--rim); padding-top:20px;">
-          <button class="btn btn-gold" id="btn-rep-cards" style="width:100%; box-shadow:0 0 20px rgba(212,168,67,0.3);" onclick="generateReportCards()">🖨️ Generate PDF Report Cards</button>
-        </div>
+        <div class="tw" id="ent-table"></div>
+        <div class="pager" id="ent-pager"></div>
       </div>
     </div>
+  </section>
 
-  </div>
-</div>
-
-<!-- SUBJECT OVERRIDES MODAL (NEW) -->
-<div id="override-modal" class="modal-overlay" style="display:none;">
-  <div class="modal-content" style="max-width: 500px;">
-    <div class="modal-header">
-      <h3 id="override-modal-title" style="color:var(--gold); font-size:18px; margin:0;">⚙️ Subject Overrides</h3>
-      <button class="btn-ghost" onclick="closeOverrideModal()" style="padding:4px 10px; border:none; color:var(--silver);">✕</button>
+  <!-- ═════════ TAB 4: LEDGER ═════════ -->
+  <section class="xpanel" id="tab4" role="tabpanel" aria-labelledby="tab4-btn" hidden>
+    <div class="card no-print" style="margin-bottom:18px">
+      <div class="row filters">
+        <div class="seg" role="group" aria-label="Ledger view" id="led-view">
+          <button type="button" data-view="head" aria-pressed="true">By head</button>
+          <button type="button" data-view="cash" aria-pressed="false">Cash book (by who entered)</button>
+        </div>
+        <span style="flex:1"></span>
+        <label class="fld" id="l-head-wrap" style="flex:0 1 260px">Head
+          <select class="in" id="l-head">
+            <option value="">All heads (Summary)</option>
+          </select>
+        </label>
+        <label class="fld" style="flex:0 1 150px">From<input class="in" type="date" id="l-from"></label>
+        <label class="fld" style="flex:0 1 150px">To<input class="in" type="date" id="l-to"></label>
+      </div>
+      <div class="btnrow">
+        <button class="btn ghost" type="button" id="l-print">Print</button>
+        <button class="btn ghost" type="button" id="l-export">Export Excel</button>
+      </div>
     </div>
-    <div id="override-body" style="margin-top: 20px; max-height: 50vh; overflow-y: auto; padding-right:10px;"></div>
-    <div class="foot-actions" style="margin-top: 20px; border-top:1px solid var(--rim); padding-top:15px; justify-content:flex-end;">
-      <button class="btn btn-gold" onclick="saveOverrides()">💾 Save Overrides</button>
-    </div>
-  </div>
-</div>
+    <div class="print-only" id="l-print-head"></div>
+    <div id="led-body"></div>
+  </section>
+</main>
 
-<div id="analytics-modal" class="modal-overlay" style="display:none;">
-  <div class="modal-content">
-    <div class="modal-header">
-      <h3 style="color:var(--gold); font-size:22px; margin:0;">📊 Live Class Analytics</h3>
-      <button class="btn-ghost" onclick="closeAnalytics()">✕</button>
-    </div>
-    <div id="analytics-body" style="margin-top: 20px;"></div>
-  </div>
-</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<iframe id="report-iframe" style="position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;"></iframe>
-<div class="toast" id="toast"></div>
-
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.3.0/exceljs.min.js"></script>
 <script src="js/config-v2.js"></script>
 <script src="js/api.js"></script>
-<script src="js/exam-management.js"></script>
+<script src="js/expense-management.js"></script>
 </body>
 </html>
