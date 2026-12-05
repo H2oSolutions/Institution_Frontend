@@ -1,0 +1,1478 @@
+// js/fee-receipts.js — Fee collection with saved receipts (NO carry-forward)
+// Load AFTER js/fee-management.js. Only for schools switched to the new fee collection
+// (GET /api/fee-collection/mode = 'receipts', set by scripts/feeMode.js). For every other
+// school the old screens of fee-management.js run exactly as before. For 'receipts' it replaces:
+//   Tab 4 Fee Status  : list, student detail, checkout (Previous Due / Current Month / Advance), month history
+//   Receipts          : saved on the server, numbered RCPT/2026-27/000001, reprint = identical copy
+//   Tab 5 Collection  : built from saved receipts
+//   Tab 6 Dues        : built from month balances
+// Everything else in fee-management.js (Fee Heads, Transport, Fee Setup, Other Dues,
+// concession modal, transport assignment, delete-code prompt, toasts) is reused as-is.
+//
+// Money rules (same as the server — the server re-checks everything and is final):
+//   • each month keeps its own balance, nothing is carried forward
+//   • money fills the oldest ticked month first
+//   • more money than ticked → next months are auto-ticked; beyond the session → refused
+//   • late fee is added to months (never to upcoming months); waiver goes on one month
+//   • whole rupees only
+
+(function () {
+  'use strict';
+
+  var API_FC = API_BASE_URL + '/fee-collection';
+  var DEFAULT_TICK_PREVIOUS = true;   // Previous Due rows start ticked (receptionist can untick)
+  var DEFAULT_TICK_CURRENT  = true;   // Current month starts ticked
+
+  var FR = {
+    data: [],          // students from /status
+    meta: null,
+    state: {},         // checkout state per `${sid}|${type}`
+    expanded: null,
+    mode: null,        // 'legacy' | 'receipts' (null until the server answered)
+    modeReady: null,   // Promise<mode>
+    attention: [],     // parent-app payments that fitted no month
+  };
+  window.FEE_RECEIPTS = FR;  // handy for debugging in the browser console
+
+  // The old page functions this file replaces. They are kept and used again for schools still
+  // on the old system ('legacy'): every replaced function asks FR.mode which one to run.
+  var TAKEN_OVER = ['loadFeeStatus', 'filterStudents', 'renderStudentList', 'toggleStudent', 'buildStudentDetail',
+    'loadCollectionReport', 'rptFilterRows', 'exportCollectionExcel', 'printCollectionReport', 'loadDuesReport'];
+  var OLD = {};
+  TAKEN_OVER.forEach(function (n) { OLD[n] = window[n]; });
+
+  /* ════════════════════════════ helpers ════════════════════════════ */
+
+  function rs(n) { return 'Rs.' + Number(n || 0).toLocaleString('en-IN'); }
+  function inr(n) { return '₹' + Number(n || 0).toLocaleString('en-IN'); }
+  function esc(s) { return (typeof escH === 'function') ? escH(s == null ? '' : String(s)) : String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function newRequestId() {
+    var a = new Uint8Array(12);
+    (window.crypto || window.msCrypto).getRandomValues(a);
+    return Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+  }
+  function wholeRupees(str) {
+    // '' → 0; '12' → 12; '12.5' / '-1' / 'abc' → NaN
+    var s = String(str == null ? '' : str).trim();
+    if (s === '') return 0;
+    if (!/^\d+$/.test(s)) return NaN;
+    return parseInt(s, 10);
+  }
+  function fmtDateTime(d) {
+    var dt = new Date(d);
+    return dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) + ', ' +
+      dt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
+  }
+  function modeLabel(m) { return m === 'manual_online' ? 'Online (Desk)' : m === 'online' ? 'Online (App)' : 'Cash'; }
+  function stuById(sid) { return FR.data.find(function (s) { return s.studentId === sid; }); }
+  function ledgerOf(stu, type) { return type === 'regular' ? stu.regular : stu.transportLedger; }
+  function monthOf(led, mi) { return led.months.find(function (m) { return m.monthIndex === mi; }); }
+  function monthLabel(m) { return m.monthName + ' ' + m.year; }
+
+  // fetch wrapper that keeps the server's error code/details (api.js drops them)
+  function req(method, url, body) {
+    var token = (typeof getAuthToken === 'function') ? getAuthToken() : localStorage.getItem('token');
+    return fetch(url, {
+      method: method,
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok || j.success === false) {
+          var e = new Error(j.message || ('Request failed (' + r.status + ')'));
+          e.status = r.status; e.code = j.code; e.details = j.details;
+          if (r.status === 401 && typeof handleAuthError === 'function') handleAuthError(e);
+          throw e;
+        }
+        return j;
+      });
+    });
+  }
+
+  /* ═══════════════════════ checkout maths (mirror of server) ═══════════════════════ */
+
+  function st(sid, type) {
+    var k = sid + '|' + type;
+    if (!FR.state[k]) {
+      var stu = stuById(sid);
+      var led = stu && ledgerOf(stu, type);
+      var sel = {};
+      if (led) {
+        led.months.forEach(function (m) {
+          if (m.balance <= 0) return;
+          if (m.category === 'previous' && DEFAULT_TICK_PREVIOUS) sel[m.monthIndex] = true;
+          if (m.category === 'current' && DEFAULT_TICK_CURRENT) sel[m.monthIndex] = true;
+        });
+      }
+      FR.state[k] = {
+        sel: sel, late: 0, lateMode: 'each', lateCustom: {}, waiver: 0, waiverMonth: null,
+        amountStr: '', touched: false, online: false, remark: '', requestId: newRequestId(), busy: false,
+      };
+    }
+    return FR.state[k];
+  }
+  function resetState(sid, type) { delete FR.state[sid + '|' + type]; }
+
+  /**
+   * Returns { lines, totals, autoMonths, lateMap, waiverMonth, errors[], amount, eligibleLate[] }
+   */
+  function compute(stu, type) {
+    var led = ledgerOf(stu, type);
+    var S = st(stu.studentId, type);
+    var out = { lines: [], totals: null, autoMonths: [], lateMap: {}, waiverMonth: null, errors: [], amount: 0, eligibleLate: [] };
+    if (!led) return out;
+
+    var chosen = led.months.filter(function (m) { return S.sel[m.monthIndex] && (m.balance > 0); })
+      .sort(function (a, b) { return a.order - b.order; });
+
+    // late fee distribution (only ticked previous/current months)
+    var eligible = chosen.filter(function (m) { return m.category !== 'upcoming'; });
+    out.eligibleLate = eligible.map(function (m) { return m.monthIndex; });
+    var late = S.late;
+    if (isNaN(late)) out.errors.push('Late fee must be a whole number of rupees');
+    else if (S.lateMode === 'custom' && eligible.length > 1) {
+      eligible.forEach(function (m) {
+        var v = wholeRupees(S.lateCustom[m.monthIndex]);
+        if (isNaN(v)) out.errors.push('Late fee for ' + m.monthName + ' must be a whole number');
+        else if (v > 0) out.lateMap[m.monthIndex] = v;
+      });
+    } else if (late > 0) {
+      if (!eligible.length) out.errors.push('Late fee can only be added to months that are due (not upcoming months)');
+      else if (S.lateMode === 'once' || eligible.length === 1) out.lateMap[eligible[0].monthIndex] = late;
+      else eligible.forEach(function (m) { out.lateMap[m.monthIndex] = late; });
+    }
+
+    // waiver month: chosen one → current month → latest ticked
+    var wv = S.waiver;
+    if (isNaN(wv)) out.errors.push('Waiver must be a whole number of rupees');
+    else if (wv > 0 && chosen.length) {
+      var wm = null;
+      if (S.waiverMonth != null && chosen.some(function (m) { return m.monthIndex === S.waiverMonth; })) wm = S.waiverMonth;
+      else {
+        var cur = chosen.find(function (m) { return m.category === 'current'; });
+        wm = cur ? cur.monthIndex : chosen[chosen.length - 1].monthIndex;
+      }
+      out.waiverMonth = wm;
+    }
+
+    function lineFor(m) {
+      var lf = out.lateMap[m.monthIndex] || 0;
+      var before = Math.max(0, m.balance) + lf;
+      var w = (m.monthIndex === out.waiverMonth) ? wv : 0;
+      return { m: m, monthIndex: m.monthIndex, category: m.category, balanceBefore: Math.max(0, m.balance), lateFee: lf, waiver: w, maxWaiver: before, dueNow: before - w, paid: 0, auto: false };
+    }
+    var lines = chosen.map(lineFor);
+    lines.forEach(function (l) {
+      if (l.waiver > l.maxWaiver) out.errors.push('Waiver ' + rs(l.waiver) + ' is more than ' + l.m.monthName + '\'s balance ' + rs(l.maxWaiver));
+    });
+
+    var baseToBePaid = lines.reduce(function (s, l) { return s + Math.max(0, l.dueNow); }, 0);
+    var amount = S.touched ? wholeRupees(S.amountStr) : baseToBePaid;
+    if (isNaN(amount)) { out.errors.push('Amount receiving must be a whole number of rupees'); amount = 0; }
+    out.amount = amount;
+
+    // auto-tick months after the last ticked month when more money is received
+    if (amount > baseToBePaid && !out.errors.length) {
+      var lastOrder = chosen.length ? chosen[chosen.length - 1].order : -1;
+      var need = amount - baseToBePaid;
+      var candidates = led.months.filter(function (m) { return !S.sel[m.monthIndex] && m.balance > 0 && m.order > lastOrder; })
+        .sort(function (a, b) { return a.order - b.order; });
+      for (var i = 0; i < candidates.length && need > 0; i++) {
+        var al = lineFor(candidates[i]);
+        al.auto = true;
+        lines.push(al);
+        out.autoMonths.push(candidates[i].monthIndex);
+        need -= al.dueNow;
+      }
+      if (need > 0) out.errors.push('Amount is ' + rs(need) + ' more than everything due for this session');
+    }
+    lines.sort(function (a, b) { return a.m.order - b.m.order; });
+
+    var toBePaid = lines.reduce(function (s, l) { return s + Math.max(0, l.dueNow); }, 0);
+    var left = Math.min(amount, toBePaid);
+    lines.forEach(function (l) { var t = Math.min(left, Math.max(0, l.dueNow)); l.paid = t; left -= t; l.balanceAfter = l.dueNow - t; });
+
+    var pick = function (cat) { return lines.filter(function (l) { return l.category === cat; }).reduce(function (s, l) { return s + l.balanceBefore; }, 0); };
+    out.totals = {
+      previousDue: pick('previous'), currentDue: pick('current'), upcoming: pick('upcoming'),
+      totalDues: lines.reduce(function (s, l) { return s + l.balanceBefore; }, 0),
+      lateFee: lines.reduce(function (s, l) { return s + l.lateFee; }, 0),
+      waiver: lines.reduce(function (s, l) { return s + l.waiver; }, 0),
+      toBePaid: toBePaid, paid: Math.min(amount, toBePaid), balanceAfter: toBePaid - Math.min(amount, toBePaid),
+    };
+    out.lines = lines;
+    if (!lines.length) out.errors.push('Tick at least one month');
+    else if (amount === 0 && !out.totals.waiver && !out.totals.lateFee) out.errors.push('Enter the amount received');
+    return out;
+  }
+
+  /* ═══════════════════════════ Tab 4: list ═══════════════════════════ */
+
+  window.loadFeeStatus = function () {
+    var session = document.getElementById('st-session').value;
+    var classId = document.getElementById('st-class').value;
+    if (!session) { toast('Session not loaded yet', 'error'); return Promise.resolve(); }
+    var el = document.getElementById('stu-list-container');
+    el.innerHTML = '<div class="fm-card"><div class="fm-empty"><div class="ei">&#8987;</div>Loading...</div></div>';
+    FR.state = {};
+    var url = API_FC + '/status?session=' + encodeURIComponent(session) + (classId ? '&classId=' + encodeURIComponent(classId) : '');
+    return req('GET', url).then(function (res) {
+      FR.data = (res.data || []).map(decorate);
+      FR.meta = res.meta || null;
+      window.feeStatusData = FR.data;  // used by the concession modal + tab switching
+      feeStatusData = FR.data;
+      if (!FR.data.length) {
+        el.innerHTML = '<div class="fm-card"><div class="fm-empty"><div class="ei">' + (res.structure ? '&#10003;' : '!') + '</div>' +
+          (res.structure ? 'No students found.' : 'No fee structure for ' + esc(session) + '. Go to Fee Setup (Tab 3) first.') + '</div></div>';
+        return;
+      }
+      if (FR.expanded && !stuById(FR.expanded)) FR.expanded = null;
+      filterStudents();
+    }).catch(function (e) {
+      el.innerHTML = '<div class="fm-card"><div class="fm-empty"><div class="ei">!</div>' + esc(e.message) + '</div></div>';
+    });
+  };
+
+  // extra fields older helpers expect (concession modal reads stu.entries)
+  function decorate(s) {
+    var seen = {};
+    s.entries = [];
+    (s.regular ? s.regular.months : []).forEach(function (m) {
+      (m.heads || []).forEach(function (h) {
+        if (h.feeHeadId && !seen[h.feeHeadId]) { seen[h.feeHeadId] = 1; s.entries.push({ feeHeadId: h.feeHeadId, feeHeadName: h.name }); }
+      });
+    });
+    s.totalPaid = s.totals.paid;
+    return s;
+  }
+
+  window.filterStudents = function () {
+    var q = (document.getElementById('st-search') ? document.getElementById('st-search').value : '').toLowerCase().trim();
+    window.filteredStatus = q ? FR.data.filter(function (s) {
+      return (s.name && s.name.toLowerCase().indexOf(q) > -1) || String(s.rollNo || '').toLowerCase().indexOf(q) > -1 ||
+        String(s.fatherName || '').toLowerCase().indexOf(q) > -1;
+    }) : FR.data.slice();
+    renderStudentList();
+  };
+
+  function rowSummaryHtml(s) {
+    var dueNow = s.totals.regDueTillNow + s.totals.trnDueTillNow;
+    var cls = s.class ? s.class.className : '-';
+    return '<div class="stu-summary" onclick="toggleStudent(\'' + s.studentId + '\')">' +
+      '<div class="stu-av">' + esc((s.name || '?').charAt(0).toUpperCase()) + '</div>' +
+      '<div class="stu-info"><div class="stu-name">' + esc(s.name) +
+      (s.concessions && s.concessions.length ? ' <span title="Concession active" style="font-size:11px">&#127942;</span>' : '') + '</div>' +
+      '<div class="stu-sub">' + esc(cls) + (s.rollNo ? ' &middot; Roll ' + esc(s.rollNo) : '') + (s.fatherName ? ' &middot; S/O ' + esc(s.fatherName) : '') + '</div></div>' +
+      '<div class="stu-badges">' +
+      '<span class="s-badge sb-paid">' + rs(s.totals.paid) + '</span>' +
+      (dueNow > 0 ? '<span class="s-badge sb-due">' + rs(dueNow) + ' due</span>' : '<span class="s-badge sb-zero">Rs.0 due</span>') +
+      (s.totals.sessionDue > 0 ? '<span class="s-badge sb-due" style="opacity:.7">' + rs(s.totals.sessionDue) + ' session</span>' : '<span class="s-badge sb-zero">All clear</span>') +
+      '</div><div class="stu-chevron">&#9660;</div></div>';
+  }
+
+  window.renderStudentList = function () {
+    var el = document.getElementById('stu-list-container');
+    var list = window.filteredStatus || [];
+    if (!list.length) { el.innerHTML = '<div class="fm-card"><div class="fm-empty">No match.</div></div>'; return; }
+    el.innerHTML = list.map(function (s) {
+      var open = FR.expanded === s.studentId;
+      return '<div class="stu-row' + (open ? ' expanded' : '') + '" id="sr-' + s.studentId + '">' +
+        '<div id="srs-' + s.studentId + '">' + rowSummaryHtml(s) + '</div>' +
+        '<div class="stu-detail" id="sd-' + s.studentId + '">' + (open ? buildDetail(s) : '') + '</div></div>';
+    }).join('');
+    if (FR.expanded) { refreshPanel(FR.expanded, 'regular'); refreshPanel(FR.expanded, 'transport'); }
+  };
+
+  window.toggleStudent = function (sid) {
+    var prev = FR.expanded;
+    if (prev) {
+      var p = document.getElementById('sr-' + prev);
+      if (p) p.classList.remove('expanded');
+    }
+    if (prev === sid) { FR.expanded = null; return; }
+    FR.expanded = sid;
+    var row = document.getElementById('sr-' + sid);
+    var det = document.getElementById('sd-' + sid);
+    var stu = stuById(sid);
+    if (!row || !det || !stu) return;
+    det.innerHTML = buildDetail(stu);
+    row.classList.add('expanded');
+    refreshPanel(sid, 'regular');
+    refreshPanel(sid, 'transport');
+    row.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+  // the old name, in case anything else calls it
+  window.buildStudentDetail = function (stu) { return buildDetail(stu); };
+
+  /* ═══════════════════════════ Tab 4: detail ═══════════════════════════ */
+
+  function buildDetail(stu) {
+    var sid = stu.studentId;
+    var session = currentSession || document.getElementById('st-session').value;
+    var curName = (FR.meta && FR.meta.currentOrder >= 0 && FR.meta.currentOrder <= 11)
+      ? SHORT_MONTHS[(FR.meta.startMonth + FR.meta.currentOrder) % 12] : 'now';
+    var t = stu.totals;
+    var html = '<div class="stu-detail-header">' +
+      '<div class="stu-detail-av">' + esc((stu.name || '?').charAt(0).toUpperCase()) + '</div>' +
+      '<div style="flex:1;min-width:0"><div class="stu-full-name">' + esc(stu.name) + '</div>' +
+      '<div class="stu-detail-sub"><span>' + esc(stu.class ? stu.class.className : '-') + '</span>' +
+      (stu.rollNo ? '<span>Roll ' + esc(stu.rollNo) + '</span>' : '') +
+      (stu.fatherName ? '<span>S/O ' + esc(stu.fatherName) + '</span>' : '') +
+      (stu.phone ? '<span>' + esc(stu.phone) + '</span>' : '') + '</div></div>' +
+      '<div class="stu-sum-badges">' +
+      '<div class="sum-box sum-paid"><div class="sl">Paid</div><div class="sv">' + rs(t.paid) + '</div></div>' +
+      '<div class="sum-box sum-due"><div class="sl">Reg Due till ' + curName + '</div><div class="sv">' + rs(t.regDueTillNow) + '</div></div>' +
+      '<div class="sum-box sum-due" style="border-color:#fed7aa;background:#fff7ed"><div class="sl" style="color:#fdba74">&#128652; Trn Due till ' + curName + '</div><div class="sv" style="color:#ea580c">' + rs(t.trnDueTillNow) + '</div></div>' +
+      '<div class="sum-box sum-due" style="opacity:.8"><div class="sl">Session Due</div><div class="sv">' + rs(t.sessionDue) + '</div></div>' +
+      '<div class="sum-box sum-total"><div class="sl">Total</div><div class="sv">' + rs(t.total) + '</div></div>' +
+      '</div></div>';
+
+    // Transport assignment (existing helper)
+    html += '<div class="transport-row"><div class="tl">Transport: ' +
+      (stu.transport ? '<b>' + esc(stu.transport.routeName) + '</b>' : '<span style="color:var(--text3)">Not Assigned</span>') + '</div>' +
+      '<select onchange="quickAssignTransport(\'' + sid + '\',this.value,\'' + esc(session) + '\')"><option value="">No Transport</option>' +
+      (window.transportRoutes || []).map(function (rt) {
+        return '<option value="' + rt._id + '"' + (stu.transport && stu.transport.routeId === rt._id ? ' selected' : '') + '>' + esc(rt.name) + ' Rs.' + rt.amount + '/mo</option>';
+      }).join('') + '</select></div>';
+
+    // Concession (existing helpers)
+    var isAdmin = (localStorage.getItem('userType') || '') === 'institution';
+    var cons = stu.concessions || [];
+    html += '<div class="transport-row" style="border-color:#fde68a;background:#fffbeb">' +
+      '<div class="tl" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">&#127942; Concession: ' +
+      (cons.length ? cons.map(function (c) {
+        return '<span style="display:inline-flex;align-items:center;gap:5px;background:#fef3c7;border:1.5px solid #fcd34d;border-radius:999px;padding:3px 10px;font-size:11px;font-weight:800;color:#92400e">' +
+          esc(c.label) + ' <span style="font-size:9px;color:#b45309">(' + (c.appliesTo === 'both' ? 'reg+trn' : esc(c.appliesTo)) + ')</span>' +
+          (isAdmin ? ' <span onclick="removeConcession(\'' + c._id + '\')" style="cursor:pointer;color:#b91c1c;font-weight:900">&#10005;</span>' : '') + '</span>';
+      }).join('') : '<span style="color:var(--text3)">None</span>') + '</div>' +
+      (isAdmin ? '<button class="btn-primary" style="font-size:11px;padding:6px 14px" onclick="openConcessionModal(\'' + sid + '\')">+ Add</button>' : '') +
+      '</div>';
+    if (cons.length) {
+      html += '<div class="fr-note">Concession applies to months not yet paid. Months that already have a receipt keep the amount printed on it.</div>';
+    }
+
+    html += sectionHtml(stu, 'regular');
+    if (stu.transportLedger) html += sectionHtml(stu, 'transport');
+    return html;
+  }
+
+  function sectionHtml(stu, type) {
+    var sid = stu.studentId;
+    var led = ledgerOf(stu, type);
+    var p = 'fr-' + type + '-' + sid;
+    var isT = type === 'transport';
+    var hasAny = led.months.some(function (m) { return m.status !== 'none'; });
+    var html = '<div class="fr-section' + (isT ? ' fr-trn' : '') + '">' +
+      '<div class="fr-sec-title">' + (isT ? '&#128652; Transport Fee' + (stu.transport ? ' <span class="fr-muted">' + esc(stu.transport.routeName) + '</span>' : '') : '&#127991; Regular Fee') + '</div>';
+    if (!hasAny) return html + '<div class="fr-empty">No ' + (isT ? 'transport' : 'regular') + ' fee for this student in this session.</div></div>';
+
+    html += '<div class="fr-checkout" id="' + p + '">' +
+      '<div class="fr-boxes">' +
+        '<div class="fr-box fr-prev"><div class="fr-box-head"><label><input type="checkbox" id="' + p + '-prevall" onchange="frTickAll(\'' + sid + '\',\'' + type + '\',\'previous\',this.checked)"> Previous Due</label><span id="' + p + '-prevtotal"></span></div><div id="' + p + '-prev"></div></div>' +
+        '<div class="fr-box fr-cur"><div class="fr-box-head"><span>Current Month</span><span id="' + p + '-curtotal"></span></div><div id="' + p + '-cur"></div></div>' +
+        '<div class="fr-box fr-up"><div class="fr-box-head"><span>Advance (upcoming months)</span><span id="' + p + '-uptotal"></span></div><div id="' + p + '-up"></div></div>' +
+      '</div>' +
+      '<div class="fr-sum" id="' + p + '-sum"></div>' +
+      '<div class="fr-inputs">' +
+        '<div><label class="fm-label">Waiver (Rs.)</label><input class="fm-input" inputmode="numeric" id="' + p + '-waiver" placeholder="0" oninput="frInput(\'' + sid + '\',\'' + type + '\',\'waiver\',this.value)"><div id="' + p + '-wmonth" class="fr-sub"></div></div>' +
+        '<div><label class="fm-label">Late Fee (Rs.)</label><input class="fm-input" inputmode="numeric" id="' + p + '-late" placeholder="0" oninput="frInput(\'' + sid + '\',\'' + type + '\',\'late\',this.value)"><div id="' + p + '-latemode" class="fr-sub"></div></div>' +
+        '<div><label class="fm-label">Amount Receiving (Rs.)</label><input class="fm-input fr-amt" inputmode="numeric" id="' + p + '-amt" oninput="frInput(\'' + sid + '\',\'' + type + '\',\'amount\',this.value)"></div>' +
+      '</div>' +
+      '<div id="' + p + '-preview"></div>' +
+      '<div class="fr-foot">' +
+        '<input class="fm-input" id="' + p + '-remark" maxlength="300" placeholder="Remark (optional)..." oninput="frInput(\'' + sid + '\',\'' + type + '\',\'remark\',this.value)">' +
+        '<label class="fr-online"><input type="checkbox" id="' + p + '-online" onchange="frInput(\'' + sid + '\',\'' + type + '\',\'online\',this.checked)"> Mark as Online (Desk)</label>' +
+        '<button class="btn-primary fr-pay" id="' + p + '-btn" onclick="frPay(\'' + sid + '\',\'' + type + '\')">Pay Now</button>' +
+      '</div>' +
+    '</div>';
+
+    html += '<div class="fr-hist-title">Monthly Fee Schedule</div><div class="fr-hist" id="' + p + '-hist">' + historyHtml(stu, type) + '</div>';
+    return html + '</div>';
+  }
+
+  function historyHtml(stu, type) {
+    var led = ledgerOf(stu, type);
+    var rows = led.months.filter(function (m) { return m.status !== 'none'; });
+    if (!rows.length) return '<div class="fr-empty">Nothing yet.</div>';
+    return rows.map(function (m) {
+      var chip = m.status === 'paid' ? '<span class="fr-chip fr-c-paid">Paid</span>'
+        : m.status === 'partial' ? '<span class="fr-chip fr-c-part">Partly paid</span>'
+        : m.category === 'upcoming' ? '<span class="fr-chip fr-c-up">Upcoming</span>'
+        : '<span class="fr-chip fr-c-due">Unpaid</span>';
+      var heads = (m.heads || []).map(function (h) { return esc(h.name); }).join(', ');
+      var parts = ['Fee ' + rs(m.charge)];
+      if (m.lateFee) parts.push('+ Late fee ' + rs(m.lateFee));
+      if (m.waiver) parts.push('&minus; Waiver ' + rs(m.waiver));
+      if (m.paid) parts.push('Paid ' + rs(m.paid));
+      var rc = (m.receipts || []).map(function (r) {
+        return '<span class="fr-rc"><a href="javascript:void(0)" onclick="frPrintReceipt(\'' + r.receiptId + '\')" title="Reprint">&#128424; ' + esc(r.receiptNo) + '</a>' +
+          '<span class="fr-rc-amt">' + rs(r.paid) + '</span>' +
+          '<a href="javascript:void(0)" class="fr-rc-x" title="Cancel this receipt" onclick="frCancelReceipt(\'' + r.receiptId + '\',\'' + esc(r.receiptNo) + '\')">&#10005;</a></span>';
+      }).join('');
+      return '<div class="fr-hrow fr-s-' + m.status + '">' +
+        '<div class="fr-hmon"><b>' + esc(monthLabel(m)) + '</b>' + (m.frozen ? ' <span title="Amount locked by an issued receipt">&#128274;</span>' : '') + '<div class="fr-muted">' + heads + '</div></div>' +
+        '<div class="fr-hamt">' + parts.join(' &middot; ') + '</div>' +
+        '<div class="fr-hbal">' + (m.balance > 0 ? '<span class="fr-red">Due ' + rs(m.balance) + '</span>' : '<span class="fr-green">&#10003;</span>') + '</div>' +
+        '<div class="fr-hchip">' + chip + '</div>' +
+        (rc ? '<div class="fr-hrc">' + rc + '</div>' : '') +
+      '</div>';
+    }).join('');
+  }
+
+  /* ═══════════════════ checkout rendering (dynamic parts) ═══════════════════ */
+
+  function monthRow(sid, type, m, S, c) {
+    var line = c.lines.find(function (l) { return l.monthIndex === m.monthIndex; });
+    var ticked = !!S.sel[m.monthIndex];
+    var auto = line && line.auto;
+    var sub = [];
+    if (m.paid > 0 || m.waiver > 0) sub.push('Fee ' + rs(m.charge) + (m.lateFee ? ' + late ' + rs(m.lateFee) : '') + (m.waiver ? ' &minus; waived ' + rs(m.waiver) : '') + ' &middot; paid ' + rs(m.paid));
+    else if (m.lateFee) sub.push('includes late fee ' + rs(m.lateFee));
+    if (line && line.lateFee) sub.push('<span class="fr-late">+ late fee ' + rs(line.lateFee) + '</span>');
+    if (line && line.waiver) sub.push('<span class="fr-waive">&minus; waiver ' + rs(line.waiver) + '</span>');
+    if (line && (ticked || auto) && (auto || line.balanceAfter > 0 || line.paid < line.dueNow)) sub.push('<span class="fr-gets">receives ' + rs(line.paid) + (line.balanceAfter > 0 ? ', ' + rs(line.balanceAfter) + ' stays due' : '') + '</span>');
+    var custom = '';
+    if (S.lateMode === 'custom' && ticked && m.category !== 'upcoming' && c.eligibleLate.length > 1) {
+      custom = '<input class="fr-lc" inputmode="numeric" placeholder="late Rs." value="' + esc(S.lateCustom[m.monthIndex] || '') + '" onclick="event.stopPropagation()" oninput="frLateCustom(\'' + sid + '\',\'' + type + '\',' + m.monthIndex + ',this.value)">';
+    }
+    return '<div class="fr-row' + (ticked || auto ? ' on' : '') + (auto ? ' auto' : '') + '">' +
+      '<label><input type="checkbox" ' + (ticked || auto ? 'checked' : '') + (auto ? ' disabled title="Ticked automatically because of the extra amount"' : '') +
+      ' onchange="frTick(\'' + sid + '\',\'' + type + '\',' + m.monthIndex + ',this.checked)">' +
+      '<span class="fr-mn">' + esc(monthLabel(m)) + (auto ? ' <span class="fr-auto">auto</span>' : '') + '</span></label>' +
+      custom +
+      '<span class="fr-amtcell">' + rs(m.balance) + '</span>' +
+      (sub.length ? '<div class="fr-rsub">' + sub.join(' &middot; ') + '</div>' : '') +
+    '</div>';
+  }
+
+  function refreshPanel(sid, type) {
+    var stu = stuById(sid);
+    if (!stu) return;
+    var led = ledgerOf(stu, type);
+    var p = 'fr-' + type + '-' + sid;
+    if (!led || !document.getElementById(p)) return;
+    var S = st(sid, type);
+    var c = compute(stu, type);
+
+    var prev = led.months.filter(function (m) { return m.category === 'previous' && m.balance > 0; });
+    var cur = led.months.filter(function (m) { return m.category === 'current'; });
+    var up = led.months.filter(function (m) { return m.category === 'upcoming' && m.balance > 0; });
+
+    // Previous box
+    document.getElementById(p + '-prev').innerHTML = prev.length
+      ? prev.map(function (m) { return monthRow(sid, type, m, S, c); }).join('')
+      : '<div class="fr-none">No previous dues &#10003;</div>';
+    var pa = document.getElementById(p + '-prevall');
+    pa.disabled = !prev.length;
+    pa.checked = prev.length > 0 && prev.every(function (m) { return S.sel[m.monthIndex]; });
+    document.getElementById(p + '-prevtotal').textContent = rs(prev.reduce(function (s, m) { return s + m.balance; }, 0));
+
+    // Current box
+    var curHtml;
+    if (!cur.length) curHtml = '<div class="fr-none">' + (FR.meta && FR.meta.currentOrder < 0 ? 'Session has not started yet' : 'Session is over') + '</div>';
+    else if (cur[0].charge + cur[0].lateFee === 0) curHtml = '<div class="fr-none">No ' + (type === 'transport' ? 'transport ' : '') + 'fee in ' + esc(cur[0].monthName) + '</div>';
+    else if (cur[0].balance <= 0) curHtml = '<div class="fr-none fr-green">' + esc(monthLabel(cur[0])) + ' paid &#10003;</div>';
+    else curHtml = monthRow(sid, type, cur[0], S, c);
+    document.getElementById(p + '-cur').innerHTML = curHtml;
+    document.getElementById(p + '-curtotal').textContent = cur.length && cur[0].balance > 0 ? rs(cur[0].balance) : '';
+
+    // Upcoming box: ticked/auto rows + chips to add
+    var upOn = up.filter(function (m) { return S.sel[m.monthIndex] || c.autoMonths.indexOf(m.monthIndex) > -1; });
+    var upOff = up.filter(function (m) { return upOn.indexOf(m) === -1; });
+    document.getElementById(p + '-up').innerHTML =
+      upOn.map(function (m) { return monthRow(sid, type, m, S, c); }).join('') +
+      (upOff.length ? '<div class="fr-chips">' + upOff.map(function (m) {
+        return '<button type="button" class="fr-addchip" onclick="frTick(\'' + sid + '\',\'' + type + '\',' + m.monthIndex + ',true)">+ ' + esc(m.shortName) + ' ' + rs(m.balance) + '</button>';
+      }).join('') + '</div>' : (upOn.length ? '' : '<div class="fr-none">No upcoming months</div>'));
+    document.getElementById(p + '-uptotal').textContent = upOn.length ? rs(upOn.reduce(function (s, m) { return s + m.balance; }, 0)) : '';
+
+    // Summary bar  (1) previous  (2) current  (3) total = 1+2(+advance)  (4) waiver  (5) late fee  (6) to be paid = 3 − 4 + 5
+    var T = c.totals;
+    document.getElementById(p + '-sum').innerHTML =
+      '<div><span>Previous Due</span><b>' + rs(T.previousDue) + '</b></div>' +
+      '<div><span>Current Due</span><b>' + rs(T.currentDue) + '</b></div>' +
+      (T.upcoming ? '<div><span>Advance</span><b>' + rs(T.upcoming) + '</b></div>' : '') +
+      '<div><span>Total Dues</span><b>' + rs(T.totalDues) + '</b></div>' +
+      '<div><span>Waiver</span><b>&minus; ' + rs(T.waiver) + '</b></div>' +
+      '<div><span>Late Fee</span><b>+ ' + rs(T.lateFee) + '</b></div>' +
+      '<div class="fr-tbp"><span>To Be Paid</span><b>' + rs(T.toBePaid) + '</b></div>';
+
+    // waiver month picker
+    var wEl = document.getElementById(p + '-wmonth');
+    var chosen = c.lines.filter(function (l) { return !l.auto; });
+    if (S.waiver > 0 && chosen.length > 1) {
+      wEl.innerHTML = 'Waiver on <select onchange="frWaiverMonth(\'' + sid + '\',\'' + type + '\',this.value)">' +
+        chosen.map(function (l) { return '<option value="' + l.monthIndex + '"' + (l.monthIndex === c.waiverMonth ? ' selected' : '') + '>' + esc(l.m.monthName) + '</option>'; }).join('') +
+        '</select>';
+    } else if (S.waiver > 0 && c.waiverMonth != null) {
+      wEl.innerHTML = 'Waiver on ' + esc(MONTHS[c.waiverMonth]);
+    } else wEl.innerHTML = '';
+
+    // late fee options
+    var lEl = document.getElementById(p + '-latemode');
+    var elig = c.eligibleLate;
+    if ((S.late > 0 || S.lateMode === 'custom') && elig.length > 1) {
+      var names = elig.map(function (mi) { return SHORT_MONTHS[mi]; });
+      var opt = function (val, label) {
+        return '<label class="fr-radio"><input type="radio" name="' + p + '-lm" ' + (S.lateMode === val ? 'checked' : '') +
+          ' onchange="frLateMode(\'' + sid + '\',\'' + type + '\',\'' + val + '\')"> ' + label + '</label>';
+      };
+      lEl.innerHTML =
+        opt('each', 'Each due month (' + names.join(', ') + ') = ' + rs((S.late || 0) * elig.length)) +
+        opt('once', 'Once, on ' + names[0] + ' = ' + rs(S.late || 0)) +
+        opt('custom', 'Set per month');
+    } else if (S.late > 0 && elig.length === 1) {
+      lEl.innerHTML = 'Late fee on ' + esc(MONTHS[elig[0]]);
+    } else if (S.late > 0 && !elig.length) {
+      lEl.innerHTML = '<span class="fr-red">Upcoming months cannot have a late fee</span>';
+    } else lEl.innerHTML = '';
+
+    // amount field auto-fill
+    var amtEl = document.getElementById(p + '-amt');
+    if (!S.touched && document.activeElement !== amtEl) amtEl.value = c.totals.toBePaid ? String(c.totals.toBePaid) : '';
+
+    // preview
+    var pv = document.getElementById(p + '-preview');
+    var btn = document.getElementById(p + '-btn');
+    if (c.errors.length) {
+      pv.innerHTML = '<div class="fr-msg fr-msg-err">&#9888; ' + c.errors.map(esc).join('<br>') + '</div>';
+      btn.disabled = true;
+      btn.textContent = 'Pay Now';
+    } else {
+      var msg;
+      if (c.autoMonths.length) {
+        msg = '<div class="fr-msg fr-msg-adv">&#10003; Extra amount goes to ' + c.autoMonths.map(function (mi) { return MONTHS[mi]; }).join(', ') +
+          ' (ticked automatically)' + (T.balanceAfter > 0 ? ' &middot; ' + rs(T.balanceAfter) + ' stays due' : '') + '</div>';
+      } else if (T.balanceAfter > 0) {
+        var still = c.lines.filter(function (l) { return l.balanceAfter > 0; }).map(function (l) { return l.m.monthName + ' ' + rs(l.balanceAfter); });
+        msg = '<div class="fr-msg fr-msg-part">&#9888; Partial &mdash; ' + rs(T.balanceAfter) + ' stays due (' + esc(still.join(', ')) + ')</div>';
+      } else {
+        msg = '<div class="fr-msg fr-msg-ok">&#10003; Exact &mdash; clears ' + c.lines.length + ' month' + (c.lines.length > 1 ? 's' : '') + '</div>';
+      }
+      pv.innerHTML = msg;
+      btn.disabled = S.busy;
+      btn.textContent = S.busy ? 'Saving...' : 'Pay ' + rs(T.paid);
+    }
+  }
+
+  /* ═══════════════════════ checkout events ═══════════════════════ */
+
+  window.frTick = function (sid, type, mi, on) {
+    var S = st(sid, type);
+    if (on) S.sel[mi] = true; else delete S.sel[mi];
+    if (!on) delete S.lateCustom[mi];
+    S.touched = false;            // re-fill amount from the new selection
+    refreshPanel(sid, type);
+  };
+  window.frTickAll = function (sid, type, cat, on) {
+    var stu = stuById(sid), S = st(sid, type);
+    ledgerOf(stu, type).months.forEach(function (m) {
+      if (m.category !== cat || m.balance <= 0) return;
+      if (on) S.sel[m.monthIndex] = true; else { delete S.sel[m.monthIndex]; delete S.lateCustom[m.monthIndex]; }
+    });
+    S.touched = false;
+    refreshPanel(sid, type);
+  };
+  window.frInput = function (sid, type, field, val) {
+    var S = st(sid, type);
+    if (field === 'waiver') S.waiver = wholeRupees(val);
+    else if (field === 'late') S.late = wholeRupees(val);
+    else if (field === 'amount') { S.amountStr = val; S.touched = String(val).trim() !== ''; }
+    else if (field === 'remark') { S.remark = val; return; }
+    else if (field === 'online') { S.online = !!val; return; }
+    if (field !== 'amount') S.touched = false;
+    refreshPanel(sid, type);
+  };
+  window.frLateMode = function (sid, type, mode) { st(sid, type).lateMode = mode; st(sid, type).touched = false; refreshPanel(sid, type); };
+  window.frLateCustom = function (sid, type, mi, val) {
+    var S = st(sid, type);
+    S.lateCustom[mi] = val;
+    S.touched = false;
+    // keep focus: only refresh totals/preview, not the rows the user is typing in
+    var stu = stuById(sid), p = 'fr-' + type + '-' + sid;
+    var focusId = document.activeElement;
+    refreshPanel(sid, type);
+    var inputs = document.querySelectorAll('#' + p + ' .fr-lc');
+    for (var i = 0; i < inputs.length; i++) {
+      if (inputs[i].getAttribute('oninput').indexOf(',' + mi + ',') > -1) { inputs[i].focus(); var v = inputs[i].value; inputs[i].value = ''; inputs[i].value = v; }
+    }
+    void stu; void focusId;
+  };
+  window.frWaiverMonth = function (sid, type, mi) { st(sid, type).waiverMonth = Number(mi); st(sid, type).touched = false; refreshPanel(sid, type); };
+
+  /* ═══════════════════════════ pay ═══════════════════════════ */
+
+  window.frPay = function (sid, type) {
+    var stu = stuById(sid);
+    var S = st(sid, type);
+    if (S.busy) return;
+    var c = compute(stu, type);
+    if (c.errors.length) { toast(c.errors[0], 'error'); return; }
+    var session = currentSession || document.getElementById('st-session').value;
+    var body = {
+      studentId: sid, session: session, type: type,
+      months: c.lines.map(function (l) { return l.monthIndex; }),
+      amountReceived: c.totals.paid,
+      lateFees: c.lateMap,
+      waiver: c.waiverMonth != null && c.totals.waiver > 0 ? { monthIndex: c.waiverMonth, amount: c.totals.waiver } : null,
+      mode: S.online ? 'manual_online' : 'cash',
+      remark: (S.remark || '').trim() || null,
+      requestId: S.requestId,
+      expectedToBePaid: c.totals.toBePaid,
+    };
+    // open the print window now (inside the click) so pop-up blockers allow it
+    var win = window.open('', '_blank', 'width=520,height=820');
+    if (win) win.document.write('<div style="font-family:sans-serif;text-align:center;padding:40px;color:#666">Saving payment...</div>');
+    S.busy = true;
+    refreshPanel(sid, type);
+    req('POST', API_FC + '/collect', body).then(function (res) {
+      var receipt = res.data.receipt;
+      toast(res.data.duplicate ? 'Already saved: ' + receipt.receiptNo : 'Saved ' + receipt.receiptNo + ' — ' + rs(receipt.totals.paid));
+      renderReceipt(receipt, win);
+      resetState(sid, type);
+      return reloadStudent(sid);
+    }).catch(function (e) {
+      if (win) win.close();
+      S.busy = false;
+      if (e.code === 'STALE' || e.code === 'ALREADY_PAID') {
+        toast(e.message, 'error');
+        resetState(sid, type);
+        return reloadStudent(sid);
+      }
+      toast(e.message, 'error');
+      refreshPanel(sid, type);
+    });
+  };
+
+  function reloadStudent(sid) {
+    var session = currentSession || document.getElementById('st-session').value;
+    return req('GET', API_FC + '/student/' + sid + '?session=' + encodeURIComponent(session)).then(function (res) {
+      var fresh = decorate(res.data);
+      var i = FR.data.findIndex(function (s) { return s.studentId === sid; });
+      if (i > -1) FR.data[i] = fresh; else FR.data.push(fresh);
+      var fi = (window.filteredStatus || []).findIndex(function (s) { return s.studentId === sid; });
+      if (fi > -1) window.filteredStatus[fi] = fresh;
+      var sum = document.getElementById('srs-' + sid);
+      if (sum) sum.innerHTML = rowSummaryHtml(fresh);
+      var det = document.getElementById('sd-' + sid);
+      if (det && FR.expanded === sid) {
+        det.innerHTML = buildDetail(fresh);
+        refreshPanel(sid, 'regular');
+        refreshPanel(sid, 'transport');
+      }
+      window.feeStatusDirty = true;
+    }).catch(function (e) { toast('Saved, but could not refresh: ' + e.message, 'error'); });
+  }
+
+  /* ═══════════════════════ receipts: print / cancel ═══════════════════════ */
+
+  window.frPrintReceipt = function (id) {
+    var win = window.open('', '_blank', 'width=520,height=820');
+    if (!win) { toast('Please allow pop-ups to print', 'error'); return; }
+    win.document.write('<div style="font-family:sans-serif;text-align:center;padding:40px;color:#666">Loading receipt...</div>');
+    req('GET', API_FC + '/receipts/' + id).then(function (res) { renderReceipt(res.data, win); })
+      .catch(function (e) { win.close(); toast(e.message, 'error'); });
+  };
+
+  function receiptHtml(r) {
+    var s = r.snapshot || {};
+    var T = r.totals || {};
+    var isT = r.type === 'transport';
+    var catLabel = { previous: 'Previous due', current: 'Current month', upcoming: 'Advance' };
+    var rows = (r.lines || []).map(function (l, i) {
+      var heads = (l.heads || []).map(function (h) { return esc(h.name); }).join(', ');
+      var notes = [];
+      if (l.paidBefore || l.waivedBefore) notes.push('Fee ' + inr(l.charge) + (l.lateFeeBefore ? ' + late ' + inr(l.lateFeeBefore) : '') + (l.waivedBefore ? ' &minus; waived ' + inr(l.waivedBefore) : '') + ', earlier paid ' + inr(l.paidBefore));
+      if (l.lateFee) notes.push('+ Late fee ' + inr(l.lateFee));
+      if (l.waiver) notes.push('&minus; Waiver ' + inr(l.waiver));
+      if (l.balanceAfter > 0) notes.push('<span style="color:#dc2626;font-weight:800">' + inr(l.balanceAfter) + ' still due</span>');
+      return '<tr><td class="c-sn">' + (i + 1) + '</td><td><b>' + esc(l.monthName) + ' ' + (l.year || '') + '</b> <span class="cat">' + catLabel[l.category] + '</span>' +
+        (heads ? '<div class="sub">' + heads + '</div>' : '') + (notes.length ? '<div class="sub">' + notes.join(' &middot; ') + '</div>' : '') + '</td>' +
+        '<td class="c-amt">' + inr(l.dueNow) + '</td><td class="c-amt">' + inr(l.paid) + '</td></tr>';
+    }).join('');
+    var tot = '';
+    if (T.previousDue) tot += '<tr><td>Previous Due</td><td>' + inr(T.previousDue) + '</td></tr>';
+    if (T.currentDue) tot += '<tr><td>Current Due</td><td>' + inr(T.currentDue) + '</td></tr>';
+    if (T.upcoming) tot += '<tr><td>Advance (upcoming)</td><td>' + inr(T.upcoming) + '</td></tr>';
+    tot += '<tr><td>Total Dues</td><td>' + inr(T.totalDues) + '</td></tr>';
+    if (T.waiver) tot += '<tr><td>Waiver</td><td>&minus; ' + inr(T.waiver) + '</td></tr>';
+    if (T.lateFee) tot += '<tr><td>Late Fee</td><td>+ ' + inr(T.lateFee) + '</td></tr>';
+    tot += '<tr class="g"><td>To Be Paid</td><td>' + inr(T.toBePaid) + '</td></tr>';
+    tot += '<tr class="p"><td>Amount Paid</td><td>' + inr(T.paid) + '</td></tr>';
+    var banner = T.balanceAfter > 0
+      ? '<div class="bal-due">Balance Due on these months &mdash; ' + inr(T.balanceAfter) + '</div>'
+      : '<div class="bal-ok">&#10003; Selected months fully paid</div>';
+    var imported = '';
+    if (r.source === 'import') {
+      var parts = (r.legacy && r.legacy.parts) || [];
+      var byMonth = {};
+      parts.forEach(function (pt) { if (pt.paid > 0) byMonth[pt.monthIndex] = (byMonth[pt.monthIndex] || 0) + pt.paid; });
+      var saved = Object.keys(byMonth).map(function (mi) { return MONTHS[mi] + ' ' + inr(byMonth[mi]); }).join(', ');
+      var lineMonths = (r.lines || []).filter(function (l) { return l.paid > 0; }).map(function (l) { return String(l.monthIndex); }).sort().join(',');
+      var moved = Object.keys(byMonth).sort().join(',') !== lineMonths;
+      var cut = r.legacy && r.legacy.waiverReduced > 0
+        ? '<br>' + esc(r.legacy.decision || ('Waiver reduced by Rs.' + r.legacy.waiverReduced + ' as decided by the school')) : '';
+      imported = '<div class="imp">Imported from the old system' + (parts.length && parts[0].originalDate ? ' &middot; original entry ' + esc(fmtDateTime(parts[0].originalDate)) : '') +
+        (saved ? '<br>Old system saved it on: ' + esc(saved) + (moved ? ' &mdash; shown here on the month it actually paid for' : '') : '') + cut + '</div>';
+    }
+    var gw = r.gateway && r.gateway.easepayid
+      ? '<div class="imp">Paid online in the parent app &middot; Easebuzz ID ' + esc(r.gateway.easepayid) + (r.gateway.txnid ? ' &middot; Order ' + esc(r.gateway.txnid) : '') +
+        (r.gateway.convenienceFee ? '<br>Convenience fee ' + inr(r.gateway.convenienceFee) + ' was charged by the payment gateway (not part of the fee)' : '') + '</div>'
+      : '';
+    var acct = r.account ? '<div class="acct">Total ' + (isT ? 'transport ' : '') + 'fee due till date after this payment: <b>' + inr(r.account.dueTillNowAfter) + '</b></div>' : '';
+    var cancelled = r.status === 'cancelled'
+      ? '<div class="cxl">CANCELLED</div><div class="cxl-note">Cancelled on ' + esc(fmtDateTime(r.cancelledAt)) + ' by ' + esc(r.cancelledBy ? r.cancelledBy.name : '') + ' &mdash; ' + esc(r.cancelReason || '') + '</div>'
+      : '';
+    var chip = function (k, v) { return v ? '<span class="pc"><i>' + k + '</i> ' + esc(v) + '</span>' : ''; };
+    var css = '*{box-sizing:border-box;margin:0;padding:0}body{font-family:"Segoe UI",Arial,sans-serif;background:#eef1f6;padding:10px;color:#1e293b}' +
+      '.rcpt{max-width:420px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-top:3px solid #4f46e5;border-radius:8px;position:relative;overflow:hidden}' +
+      '.head{display:flex;justify-content:space-between;gap:10px;padding:10px 14px 8px;border-bottom:1px solid #eef2f7}.sch{font-family:Georgia,serif;font-size:17px;font-weight:700;color:#0f172a}' +
+      '.ss{font-size:9.5px;color:#64748b}.lbl{font-size:8.5px;font-weight:800;letter-spacing:.18em;text-transform:uppercase;color:#4f46e5;margin-top:3px}' +
+      '.hr{text-align:right;font-size:9.5px;color:#64748b;line-height:1.5;white-space:nowrap}.hr b{color:#0f172a;font-size:10.5px}' +
+      '.parts{padding:6px 14px;background:#f8fafc;border-bottom:1px solid #eef2f7;display:flex;flex-wrap:wrap;gap:2px 12px}.pc{font-size:10.5px;font-weight:700}.pc i{color:#94a3b8;font-style:normal;font-weight:600;font-size:9.5px}' +
+      'table.fee{width:100%;border-collapse:collapse;margin-top:4px}table.fee th{text-align:left;font-size:8.5px;text-transform:uppercase;color:#94a3b8;padding:4px 6px;border-bottom:1.5px solid #0f172a}' +
+      'table.fee td{padding:4px 6px;border-bottom:1px solid #f1f5f9;vertical-align:top;font-size:11.5px}.c-sn{width:18px;color:#cbd5e1}.c-amt{text-align:right;white-space:nowrap;font-family:monospace;font-weight:800}' +
+      '.cat{font-size:9px;color:#64748b;font-weight:600}.sub{font-size:9.5px;color:#64748b;margin-top:1px}' +
+      'table.tot{margin:4px 14px 6px auto;width:62%;border-collapse:collapse}table.tot td{font-size:10.5px;padding:1px 6px;color:#64748b}table.tot td+td{text-align:right;font-family:monospace;font-weight:800;color:#1e293b}' +
+      'table.tot tr.g td{border-top:1.5px solid #0f172a;color:#0f172a;font-weight:900;font-size:12px}table.tot tr.p td{color:#4f46e5;font-weight:900;font-size:12.5px}' +
+      '.bal-due{text-align:center;font-size:11.5px;font-weight:900;color:#fff;background:#dc2626;padding:4px}.bal-ok{text-align:center;font-size:11px;font-weight:800;color:#065f46;background:#d1fae5;padding:4px}' +
+      '.acct{padding:4px 14px;font-size:9.5px;color:#64748b}.words{padding:4px 14px;background:#f8fafc;border-top:1px solid #eef2f7;font-size:9.5px;color:#64748b}.words b{color:#0f172a}' +
+      '.rm{padding:3px 14px;font-size:9.5px;color:#64748b}.foot{display:flex;justify-content:space-between;align-items:flex-end;padding:10px 14px}.rec{font-size:10px;font-weight:800;color:#059669}' +
+      '.sig{text-align:center}.sl{width:110px;border-top:1px solid #cbd5e1;margin-bottom:3px}.sg{font-size:8.5px;color:#94a3b8;font-weight:700}' +
+      '.btns{display:flex;justify-content:center;gap:8px;padding:0 14px 12px}.btns button{border-radius:7px;padding:7px 20px;font-size:12px;font-weight:800;cursor:pointer;border:none}.bp{background:#4f46e5;color:#fff}.bc{background:#f1f5f9;color:#475569}' +
+      '.cxl{position:absolute;top:38%;left:-10%;width:120%;text-align:center;transform:rotate(-18deg);font-size:46px;font-weight:900;color:rgba(220,38,38,.18);letter-spacing:.1em;pointer-events:none}' +
+      '.cxl-note{background:#fef2f2;color:#991b1b;font-size:10px;font-weight:700;padding:5px 14px;border-bottom:1px solid #fecaca}' +
+      '.imp{margin:4px 14px;padding:5px 8px;border:1px dashed #a5b4fc;border-radius:6px;background:#eef2ff;color:#3730a3;font-size:9.5px;font-weight:700;line-height:1.5}' +
+      '@media print{body{background:#fff;padding:0}.rcpt{border:none;max-width:100%}.btns{display:none}}';
+    return '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>' + esc(r.receiptNo) + '</title><style>' + css + '</style></head><body><div class="rcpt">' + cancelled +
+      '<div class="head"><div><div class="sch">' + esc(s.institutionName || 'School') + '</div>' +
+      (s.institutionAddress ? '<div class="ss">' + esc(s.institutionAddress) + '</div>' : '') +
+      (s.institutionPhone ? '<div class="ss">Ph: ' + esc(s.institutionPhone) + '</div>' : '') +
+      '<div class="lbl">' + (isT ? 'Transport Fee Receipt' : 'Fee Receipt') + '</div></div>' +
+      '<div class="hr"><b>' + esc(r.receiptNo) + '</b><br>' + esc(fmtDateTime(r.receivedAt)) + '<br>Session ' + esc(r.session) + '</div></div>' +
+      '<div class="parts">' + chip('Student', s.studentName) + chip('Class', s.className) + chip('Roll', s.rollNo) + chip('Adm', s.admissionNo) +
+      chip('Father', s.fatherName) + chip('Route', s.routeName) + chip('Mode', modeLabel(r.mode)) + '</div>' +
+      '<div style="padding:0 8px"><table class="fee"><thead><tr><th class="c-sn">#</th><th>Particulars</th><th class="c-amt">Due</th><th class="c-amt">Paid</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<table class="tot">' + tot + '</table>' + banner + acct +
+      imported + gw +
+      '<div class="words">In words: <b>' + esc(s.amountInWords || '') + ' Only</b></div>' +
+      (r.remark ? '<div class="rm"><b>Remark:</b> ' + esc(r.remark) + '</div>' : '') +
+      '<div class="foot"><div class="rec">&#10003; ' + (r.collectedBy && r.collectedBy.kind === 'parent' ? 'Paid online by parent' : 'Received by ' + esc(r.collectedBy ? r.collectedBy.name : '')) + '</div><div class="sig"><div class="sl"></div><div class="sg">Authorised Signatory</div></div></div>' +
+      '<div class="btns"><button class="bp" onclick="window.print()">&#128424; Print</button><button class="bc" onclick="window.close()">Close</button></div>' +
+      '</div></body></html>';
+  }
+  function renderReceipt(r, win) {
+    var w = win || window.open('', '_blank', 'width=520,height=820');
+    if (!w) { toast('Receipt saved (' + r.receiptNo + '). Allow pop-ups to print it.', 'info'); return; }
+    w.document.open(); w.document.write(receiptHtml(r)); w.document.close();
+  }
+  FR._receiptHtml = receiptHtml;
+
+  window.frCancelReceipt = function (id, no) {
+    var overlay = document.createElement('div');
+    overlay.className = 'fr-ovl';
+    overlay.innerHTML = '<div class="fr-dlg"><div class="fr-dlg-t">Cancel receipt ' + esc(no) + '?</div>' +
+      '<div class="fr-dlg-s">The receipt stays on record marked CANCELLED and its amount becomes due again. To correct a payment, cancel it and collect again.</div>' +
+      '<label class="fm-label">Reason</label><input class="fm-input" id="fr-cx-reason" maxlength="300" placeholder="e.g. Wrong student / wrong amount">' +
+      '<div class="fr-dlg-b"><button class="btn-secondary" id="fr-cx-no">Keep it</button><button class="btn-primary" style="background:#dc2626" id="fr-cx-yes">Cancel receipt</button></div></div>';
+    document.body.appendChild(overlay);
+    var inp = overlay.querySelector('#fr-cx-reason');
+    setTimeout(function () { inp.focus(); }, 30);
+    var close = function () { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); };
+    overlay.querySelector('#fr-cx-no').onclick = close;
+    overlay.querySelector('#fr-cx-yes').onclick = function () {
+      var reason = inp.value.trim();
+      if (reason.length < 3) { toast('Please write a reason', 'error'); inp.focus(); return; }
+      close();
+      getDeleteProtectionCode().then(function (code) {
+        return req('POST', API_FC + '/receipts/' + id + '/cancel', { reason: reason, deleteCode: code || undefined });
+      }).then(function (res) {
+        toast(res.message || 'Receipt cancelled');
+        var sid = res.data && String(res.data.studentId);
+        if (sid && stuById(sid)) { resetState(sid, res.data.type); return reloadStudent(sid); }
+      }).catch(function (e) {
+        if (e && e.message === 'Cancelled') return;
+        if (e && (e.message === 'Incorrect code' || e.message === 'DELETE_CODE_REQUIRED')) window._deleteCodeCache = undefined, _deleteCodeCache = undefined;
+        toast(e.message === 'DELETE_CODE_REQUIRED' ? 'Delete code required' : e.message, 'error');
+      });
+    };
+  };
+
+  /* ═══════════════════════ Tab 5: collection report ═══════════════════════ */
+
+  var RPT = { rows: [], cancelled: [] };
+
+  window.loadCollectionReport = function () {
+    var from = document.getElementById('rpt-from').value;
+    var to = document.getElementById('rpt-to').value;
+    if (!from || !to) { toast('Select From and To dates', 'error'); return; }
+    if (from > to) { toast('"From" date is after "To" date', 'error'); return; }
+    var q = '?from=' + from + '&to=' + to + '&includeCancelled=1' +
+      '&mode=' + encodeURIComponent(document.getElementById('rpt-mode').value || 'all') +
+      '&type=' + encodeURIComponent(document.getElementById('rpt-type').value || 'all') +
+      (document.getElementById('rpt-class').value ? '&classId=' + encodeURIComponent(document.getElementById('rpt-class').value) : '');
+    var btn = document.getElementById('rpt-get-btn');
+    setLoading(btn, true);
+    return req('GET', API_FC + '/receipts' + q).then(function (res) {
+      var all = res.data.receipts || [];
+      RPT.rows = all.filter(function (r) { return r.status === 'active'; });
+      RPT.cancelled = all.filter(function (r) { return r.status === 'cancelled'; });
+      var sel = document.getElementById('rpt-recv-by');
+      var cur = sel.value;
+      var names = {};
+      RPT.rows.forEach(function (r) { names[r.collectedBy.name] = (names[r.collectedBy.name] || 0) + r.totals.paid; });
+      sel.innerHTML = '<option value="">All</option>' + Object.keys(names).sort().map(function (n) {
+        return '<option value="' + esc(n) + '"' + (n === cur ? ' selected' : '') + '>' + esc(n) + '</option>';
+      }).join('');
+      var strip = document.getElementById('rpt-recv-strip');
+      var keys = Object.keys(names);
+      strip.style.display = keys.length ? 'flex' : 'none';
+      strip.innerHTML = keys.map(function (n) {
+        return '<span class="rpt-recv-chip"><span class="ra">' + esc(n.charAt(0).toUpperCase()) + '</span>' + esc(n) + ' <span class="amt">' + rs(names[n]) + '</span></span>';
+      }).join('');
+      document.getElementById('rpt-results').style.display = 'block';
+      var ip = document.getElementById('rpt-initial-prompt'); if (ip) ip.style.display = 'none';
+      rptFilterRows();
+    }).catch(function (e) { toast(e.message, 'error'); })
+      .finally(function () { setLoading(btn, false); btn.innerHTML = '&#128202; Get Report'; });
+  };
+
+  function rptVisible() {
+    var q = (document.getElementById('rpt-search').value || '').toLowerCase().trim();
+    var by = document.getElementById('rpt-recv-by').value;
+    return RPT.rows.filter(function (r) {
+      if (by && r.collectedBy.name !== by) return false;
+      if (!q) return true;
+      var s = r.snapshot || {};
+      return [s.studentName, s.fatherName, s.rollNo, s.className, r.receiptNo, s.mobileNo].some(function (v) { return String(v || '').toLowerCase().indexOf(q) > -1; });
+    });
+  }
+  function monthsText(r) { return (r.lines || []).map(function (l) { return SHORT_MONTHS[l.monthIndex] + (l.balanceAfter > 0 ? '*' : ''); }).join(', '); }
+
+  window.rptFilterRows = function () {
+    var vis = rptVisible();
+    var reg = vis.filter(function (r) { return r.type === 'regular'; });
+    var trn = vis.filter(function (r) { return r.type === 'transport'; });
+    var sum = function (a) { return a.reduce(function (s, r) { return s + r.totals.paid; }, 0); };
+    var cash = vis.filter(function (r) { return r.mode === 'cash'; });
+    var onl = vis.filter(function (r) { return r.mode !== 'cash'; });
+    var set = function (id, v) { var e = document.getElementById(id); if (e) e.textContent = v; };
+    set('kpi-total', rs(sum(vis))); set('kpi-total-sub', vis.length + ' receipts');
+    set('kpi-cash', rs(sum(cash))); set('kpi-cash-sub', cash.length + ' receipts');
+    set('kpi-online', rs(sum(onl))); set('kpi-online-sub', onl.length + ' receipts');
+    set('kpi-regular', rs(sum(reg))); set('kpi-regular-sub', reg.length + ' receipts');
+    set('kpi-transport', rs(sum(trn))); set('kpi-transport-sub', trn.length + ' receipts');
+    var studs = {}; vis.forEach(function (r) { studs[r.studentId] = 1; });
+    set('kpi-students', Object.keys(studs).length);
+    set('kpi-bulk-sub', RPT.cancelled.length ? RPT.cancelled.length + ' cancelled (not counted)' : 'no cancelled receipts');
+    set('rpt-visible-count', vis.length);
+    set('rpt-visible-total', rs(sum(vis)));
+
+    var head = '<tr><th style="width:32px">#</th><th>Receipt No.</th><th>Date &amp; Time</th><th>Student</th><th>Class</th><th>Father\'s Name</th><th>Contact</th>' +
+      '<th>Months</th><th style="text-align:right">Amount</th><th>Mode</th><th>Received By</th><th>Remark</th><th>&#128424;</th></tr>';
+    var body = function (list) {
+      return list.map(function (r, i) {
+        var s = r.snapshot || {};
+        return '<tr><td>' + (i + 1) + '</td><td class="mono">' + esc(r.receiptNo) + (r.source === 'import' ? '<div class="rpt-sub">imported</div>' : '') + '</td><td>' + esc(fmtDateTime(r.receivedAt)) + '</td>' +
+          '<td><div class="rpt-name">' + esc(s.studentName) + '</div>' + (s.rollNo ? '<div class="rpt-sub">Roll ' + esc(s.rollNo) + '</div>' : '') + '</td>' +
+          '<td>' + esc(s.className) + '</td><td>' + esc(s.fatherName) + '</td><td>' + esc(s.mobileNo) + '</td>' +
+          '<td>' + esc(monthsText(r)) + (r.type === 'transport' && s.routeName ? '<div class="rpt-sub">' + esc(s.routeName) + '</div>' : '') + '</td>' +
+          '<td class="mono" style="text-align:right">' + rs(r.totals.paid) + (r.totals.waiver ? '<div class="rpt-sub">waiver ' + rs(r.totals.waiver) + '</div>' : '') + (r.totals.lateFee ? '<div class="rpt-sub">late fee ' + rs(r.totals.lateFee) + '</div>' : '') + '</td>' +
+          '<td>' + modeLabel(r.mode) + '</td><td>' + esc(r.collectedBy.name) + '</td><td>' + esc(r.remark || '') + '</td>' +
+          '<td><button class="btn-secondary" style="padding:3px 8px;font-size:11px" onclick="frPrintReceipt(\'' + r._id + '\')">&#128424;</button></td></tr>';
+      }).join('');
+    };
+    var fill = function (secId, tblId, tbId, cntId, list) {
+      var sec = document.getElementById(secId);
+      if (!sec) return;
+      sec.style.display = list.length ? 'block' : 'none';
+      var th = document.querySelector('#' + tblId + ' thead');
+      if (th) th.innerHTML = head;
+      document.getElementById(tbId).innerHTML = body(list);
+      set(cntId, list.length);
+    };
+    fill('rpt-regular-section', 'rpt-reg-table', 'rpt-reg-tbody', 'rpt-reg-count', reg);
+    fill('rpt-transport-section', 'rpt-trn-table', 'rpt-trn-tbody', 'rpt-trn-count', trn);
+    var nd = document.getElementById('rpt-no-data');
+    if (nd) nd.style.display = vis.length ? 'none' : 'block';
+
+    // cancelled list (audit) below the tables
+    var cx = document.getElementById('fr-rpt-cancelled');
+    if (!cx) {
+      cx = document.createElement('div');
+      cx.id = 'fr-rpt-cancelled';
+      var anchor = document.getElementById('rpt-transport-section');
+      if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(cx, anchor.nextSibling);
+    }
+    cx.innerHTML = RPT.cancelled.length
+      ? '<div class="rpt-sec-head">&#10060; Cancelled receipts (not counted) <span class="rpt-sec-count">' + RPT.cancelled.length + '</span></div>' +
+        '<div class="rpt-table-wrap"><table class="rpt-table"><thead><tr><th>Receipt No.</th><th>Date</th><th>Student</th><th style="text-align:right">Amount</th><th>Cancelled</th><th>Reason</th><th>&#128424;</th></tr></thead><tbody>' +
+        RPT.cancelled.map(function (r) {
+          return '<tr style="opacity:.75"><td class="mono"><s>' + esc(r.receiptNo) + '</s></td><td>' + esc(fmtDateTime(r.receivedAt)) + '</td><td>' + esc(r.snapshot.studentName) + '</td>' +
+            '<td class="mono" style="text-align:right"><s>' + rs(r.totals.paid) + '</s></td><td>' + esc(fmtDateTime(r.cancelledAt)) + ' by ' + esc(r.cancelledBy ? r.cancelledBy.name : '') + '</td>' +
+            '<td>' + esc(r.cancelReason || '') + '</td><td><button class="btn-secondary" style="padding:3px 8px;font-size:11px" onclick="frPrintReceipt(\'' + r._id + '\')">&#128424;</button></td></tr>';
+        }).join('') + '</tbody></table></div>'
+      : '';
+  };
+
+  window.exportCollectionExcel = function () {
+    var vis = rptVisible();
+    if (!vis.length) { toast('No data to export', 'error'); return; }
+    if (typeof ExcelJS === 'undefined') { toast('Excel library not loaded', 'error'); return; }
+    var wb = new ExcelJS.Workbook();
+    var ws = wb.addWorksheet('Collections');
+    ws.columns = [
+      { header: '#', key: 'n', width: 5 }, { header: 'Receipt No', key: 'no', width: 22 }, { header: 'Date & Time', key: 'dt', width: 22 },
+      { header: 'Type', key: 'type', width: 10 }, { header: 'Student', key: 'stu', width: 24 }, { header: 'Class', key: 'cls', width: 10 },
+      { header: 'Roll', key: 'roll', width: 7 }, { header: "Father's Name", key: 'fa', width: 22 }, { header: 'Contact', key: 'ph', width: 13 },
+      { header: 'Months', key: 'mo', width: 22 }, { header: 'Waiver', key: 'wv', width: 9 }, { header: 'Late Fee', key: 'lf', width: 9 },
+      { header: 'Amount', key: 'amt', width: 11 }, { header: 'Mode', key: 'mode', width: 14 }, { header: 'Received By', key: 'by', width: 18 }, { header: 'Remark', key: 'rm', width: 24 },
+    ];
+    vis.forEach(function (r, i) {
+      var s = r.snapshot || {};
+      ws.addRow({ n: i + 1, no: r.receiptNo, dt: fmtDateTime(r.receivedAt), type: r.type === 'transport' ? 'Transport' : 'Regular', stu: s.studentName, cls: s.className,
+        roll: s.rollNo, fa: s.fatherName, ph: s.mobileNo, mo: monthsText(r), wv: r.totals.waiver || 0, lf: r.totals.lateFee || 0, amt: r.totals.paid,
+        mode: modeLabel(r.mode), by: r.collectedBy.name, rm: r.remark || '' });
+    });
+    var total = vis.reduce(function (s, r) { return s + r.totals.paid; }, 0);
+    var tr = ws.addRow({ mo: 'TOTAL', amt: total });
+    tr.font = { bold: true };
+    ws.getRow(1).font = { bold: true };
+    wb.xlsx.writeBuffer().then(function (buf) {
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      a.download = 'Collection_' + document.getElementById('rpt-from').value + '_to_' + document.getElementById('rpt-to').value + '.xlsx';
+      document.body.appendChild(a); a.click(); a.remove();
+    });
+  };
+
+  window.printCollectionReport = function () {
+    var vis = rptVisible();
+    if (!vis.length) { toast('No data to print', 'error'); return; }
+    var w = window.open('', '_blank');
+    if (!w) { toast('Please allow pop-ups to print', 'error'); return; }
+    var total = vis.reduce(function (s, r) { return s + r.totals.paid; }, 0);
+    var rows = vis.map(function (r, i) {
+      var s = r.snapshot || {};
+      return '<tr><td>' + (i + 1) + '</td><td>' + esc(r.receiptNo) + '</td><td>' + esc(fmtDateTime(r.receivedAt)) + '</td><td>' + (r.type === 'transport' ? 'Transport' : 'Regular') + '</td>' +
+        '<td>' + esc(s.studentName) + '</td><td>' + esc(s.className) + '</td><td>' + esc(monthsText(r)) + '</td><td style="text-align:right">' + rs(r.totals.paid) + '</td>' +
+        '<td>' + modeLabel(r.mode) + '</td><td>' + esc(r.collectedBy.name) + '</td></tr>';
+    }).join('');
+    w.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Collection Report</title><style>body{font-family:Arial,sans-serif;font-size:11px;padding:16px}' +
+      'table{width:100%;border-collapse:collapse}th,td{border:1px solid #cbd5e1;padding:4px 6px;text-align:left}th{background:#eef2ff}h2{margin:0 0 4px}.t{font-weight:900}</style></head><body>' +
+      '<h2>Collection Report</h2><div>' + esc(document.getElementById('rpt-from').value) + ' to ' + esc(document.getElementById('rpt-to').value) + ' &middot; ' + vis.length + ' receipts &middot; Total <b>' + rs(total) + '</b>' +
+      (RPT.cancelled.length ? ' &middot; ' + RPT.cancelled.length + ' cancelled receipts not counted' : '') + '</div><br>' +
+      '<table><thead><tr><th>#</th><th>Receipt No</th><th>Date</th><th>Type</th><th>Student</th><th>Class</th><th>Months</th><th>Amount</th><th>Mode</th><th>By</th></tr></thead><tbody>' + rows +
+      '<tr class="t"><td colspan="7">TOTAL</td><td style="text-align:right">' + rs(total) + '</td><td colspan="2"></td></tr></tbody></table>' +
+      '<script>window.onload=function(){window.print()}<\/script></body></html>');
+    w.document.close();
+  };
+
+  /* ═══════════════════════ Tab 6: dues report ═══════════════════════ */
+
+  window.loadDuesReport = function () {
+    var session = document.getElementById('dues-session').value;
+    var classId = document.getElementById('dues-class').value;
+    if (!session) return;
+    var fromVal = document.getElementById('dues-from').value;
+    var toVal = document.getElementById('dues-to').value;
+    var q = '?session=' + encodeURIComponent(session) + (classId ? '&classId=' + encodeURIComponent(classId) : '');
+    if (fromVal) q += '&fromMonth=' + (parseInt(fromVal.split('-')[1], 10) - 1);
+    if (toVal) q += '&toMonth=' + (parseInt(toVal.split('-')[1], 10) - 1);
+    var btn = document.getElementById('dues-get-btn');
+    setLoading(btn, true);
+    document.getElementById('dues-results').style.display = 'none';
+    var chartBox = document.getElementById('fr-chart-results');
+    if (chartBox) chartBox.style.display = 'none';
+    return req('GET', API_FC + '/dues' + q).then(function (res) {
+      // same shape the existing table / Excel / PDF / app-reminder code reads
+      window.duesData = (res.data.rows || []).map(function (d) {
+        return {
+          studentId: d.studentId, name: d.name, rollNo: d.rollNo, fatherName: d.fatherName, phone: d.phone,
+          class: { _id: d.classId, className: d.className },
+          transport: d.routeName ? { routeName: d.routeName, from: d.routeFrom || '', to: d.routeTo || '' } : null,
+          calculatedRegDue: d.regularDue, calculatedTrnDue: d.transportDue, calculatedTotalDue: d.totalDue,
+          regularMonths: d.regularMonths, transportMonths: d.transportMonths,
+        };
+      });
+      duesData = window.duesData;
+      renderDuesTable();
+      document.getElementById('dues-results').style.display = 'block';
+    }).catch(function (e) { toast(e.message, 'error'); })
+      .finally(function () { setLoading(btn, false); btn.innerHTML = '&#128202; Get Dues'; });
+  };
+
+  /* ═══════════════════════ Tab 6: class fee chart ═══════════════════════ */
+  // One page per class: each student's Regular line (and Transport line if they have transport) across the
+  // 12 months. ✓ = paid, "500 due" = part-paid (amount still due), "300 paid" = paid ahead for a coming month,
+  // blank = not paid, — = no fee that month. Built by the server from the same ledgers as Fee Status.
+
+  var CHART = { data: null };
+  FR.chart = CHART;
+
+  function num(n) { return Number(n || 0).toLocaleString('en-IN'); }
+
+  function chartCell(c) {
+    if (!c || c.status === 'none') return { cls: 'c-none', text: '—', title: 'No fee this month' };
+    if (c.status === 'paid') return { cls: 'c-paid', text: '✓', title: 'Paid ' + num(c.paid) + (c.waiver ? ' + waiver ' + num(c.waiver) : '') };
+    if (c.category === 'upcoming') {
+      if (c.paid > 0) return { cls: 'c-adv', amt: num(c.paid), word: 'paid', title: 'Paid ahead ' + num(c.paid) + ' of ' + num(c.fee) };
+      return { cls: 'c-up', text: '', title: 'Coming month: ' + num(c.fee) };
+    }
+    if (c.status === 'partial') {
+      return { cls: 'c-part', amt: num(c.balance), word: 'due', title: 'Paid ' + num(c.paid) + (c.waiver ? ' + waiver ' + num(c.waiver) : '') + ', still due ' + num(c.balance) };
+    }
+    return { cls: 'c-due', text: '', title: 'Not paid: ' + num(c.balance) + ' due' };
+  }
+  function chartCellHtml(x) { return x.amt ? '<b>' + x.amt + '</b><i>' + x.word + '</i>' : esc(x.text); }
+  function chartCellText(x) { return x.amt ? x.amt + ' ' + x.word : x.text; }
+
+  var CHART_LEGEND = '✓ paid · "500 due" = part-paid, amount still due · "300 paid" = paid ahead for a coming month · ' +
+    'blank = not paid · — = no fee that month · grey columns = coming months';
+
+  function chartTable(d, cls, forPrint) {
+    var months = d.months;
+    var h = '<table class="fr-ch">';
+    if (forPrint) {
+      h += '<colgroup><col style="width:2.1%"><col style="width:2.6%"><col style="width:3.6%"><col style="width:8.6%"><col style="width:8%">' +
+        '<col style="width:5.6%"><col style="width:5.1%">' + months.map(function () { return '<col style="width:3.65%">'; }).join('') +
+        '<col style="width:4.4%"><col style="width:3.9%"><col style="width:3.4%"><col style="width:6.2%"><col style="width:3.5%"></colgroup>';
+    }
+    h += '<thead><tr><th>Sr</th><th>Roll</th><th>Adm. No.</th><th class="l">Name</th><th class="l">Father\'s Name</th><th>Mobile</th><th>Fee</th>' +
+      months.map(function (m) { return '<th class="' + (m.category === 'current' ? 'cur' : m.category === 'upcoming' ? 'up' : '') + '">' + esc(m.label) + '</th>'; }).join('') +
+      '<th>Due till today</th><th>Advance</th><th>Prev. year due</th><th class="l">Route</th><th>T. fee / month</th></tr></thead><tbody>';
+    cls.students.forEach(function (st, i) {
+      var lines = [{ label: 'Regular', line: st.regular, k: 'r' }];
+      if (st.transport) lines.push({ label: 'Transport', line: st.transport, k: 't' });
+      var span = lines.length;
+      lines.forEach(function (ln, j) {
+        h += '<tr class="' + (j === 0 ? 'first' : 'second') + '" data-sid="' + esc(st.studentId) + '" data-line="' + ln.k + '">';
+        if (j === 0) {
+          var rsp = span > 1 ? ' rowspan="' + span + '"' : '';
+          h += '<td' + rsp + '>' + (i + 1) + '</td><td' + rsp + '>' + esc(st.rollNo) + '</td><td' + rsp + '>' + esc(st.admissionNo) + '</td>' +
+            '<td' + rsp + ' class="l nm">' + esc(st.name) + '</td><td' + rsp + ' class="l">' + esc(st.fatherName) + '</td><td' + rsp + ' class="mono">' + esc(st.phone) + '</td>';
+        }
+        h += '<td class="ty ty-' + ln.k + '">' + ln.label + '</td>';
+        ln.line.months.forEach(function (c) {
+          var x = chartCell(c);
+          h += '<td class="m ' + x.cls + '"' + (forPrint ? '' : ' title="' + esc(x.title) + '"') + '>' + chartCellHtml(x) + '</td>';
+        });
+        h += '<td class="n ' + (ln.line.dueTillNow > 0 ? 'neg' : 'zero') + '">' + num(ln.line.dueTillNow) + '</td>' +
+          '<td class="n ' + (ln.line.advance > 0 ? 'pos' : 'zero') + '">' + num(ln.line.advance) + '</td>' +
+          '<td class="n zero">' + num(ln.line.previousYearDue) + '</td>';
+        if (ln.k === 't') h += '<td class="l">' + esc(ln.line.routeName) + '</td><td class="n">' + num(ln.line.monthlyFee) + '</td>';
+        else if (span === 1) h += '<td class="l zero">No transport</td><td class="n zero">0</td>';
+        else h += '<td></td><td></td>';
+        h += '</tr>';
+      });
+    });
+    var t = cls.totals;
+    h += '</tbody><tfoot><tr class="tot-col"><td colspan="7" class="l">Collected for the month</td>' +
+      t.months.map(function (m) { return '<td class="n">' + num(m.collected) + '</td>'; }).join('') + '<td colspan="5"></td></tr>' +
+      '<tr class="tot-due"><td colspan="7" class="l">Still due</td>' +
+      t.months.map(function (m, o) { return '<td class="n">' + (months[o].category === 'upcoming' ? '' : num(m.due)) + '</td>'; }).join('') +
+      '<td class="n neg">' + num(t.dueTillNow) + '</td><td class="n pos">' + num(t.advance) + '</td><td class="n">' + num(t.previousYearDue) + '</td><td colspan="2"></td></tr>' +
+      '</tfoot></table>';
+    return h;
+  }
+
+  function chartClassLine(cls) {
+    var t = cls.totals;
+    return t.students + ' students · ' + t.clearTillNow + ' clear till today · due till today ' + rs(t.dueTillNow) + ' · advance ' + rs(t.advance);
+  }
+
+  function chartScreenHtml(d) {
+    if (!d.structure) return '<div class="fm-card"><div class="fr-none">No fee structure for session ' + esc(d.session) + '.</div></div>';
+    if (!d.classes.length) return '<div class="fm-card"><div class="fr-none">No students found.</div></div>';
+    return '<div class="fr-ch-bar"><div class="fr-ch-asof">Fee chart &middot; Session ' + esc(d.session) + ' &middot; Position as on ' + esc(fmtDateTime(d.asOf)) + '</div>' +
+      '<div style="display:flex;gap:10px"><button class="btn-secondary" id="fr-chart-xls" onclick="frChartExcel()">&#128196; Excel</button>' +
+      '<button class="rpt-print-btn" id="fr-chart-print" onclick="frPrintChart()">&#128424; Print' + (d.classes.length > 1 ? ' all ' + d.classes.length + ' classes' : '') + '</button></div></div>' +
+      '<div class="fr-ch-legend">' + esc(CHART_LEGEND) + '</div>' +
+      d.classes.map(function (cls) {
+        return '<div class="fr-ch-class" data-class="' + esc(cls.classId || '') + '"><div class="fr-ch-title">Class ' + esc(cls.className) +
+          '<span>' + esc(chartClassLine(cls)) + '</span></div><div class="fr-ch-wrap">' + chartTable(d, cls, false) + '</div></div>';
+      }).join('');
+  }
+
+  window.frLoadChart = function () {
+    var session = document.getElementById('dues-session').value;
+    var classId = document.getElementById('dues-class').value;
+    if (!session) { toast('Choose a session first', 'error'); return; }
+    var btn = document.getElementById('fr-chart-btn');
+    var box = document.getElementById('fr-chart-results');
+    setLoading(btn, true);
+    document.getElementById('dues-results').style.display = 'none';
+    box.style.display = 'none';
+    return req('GET', API_FC + '/chart?session=' + encodeURIComponent(session) + (classId ? '&classId=' + encodeURIComponent(classId) : ''))
+      .then(function (res) {
+        CHART.data = res.data;
+        box.innerHTML = chartScreenHtml(res.data);
+        box.style.display = 'block';
+      })
+      .catch(function (e) { toast(e.message, 'error'); })
+      .finally(function () { setLoading(btn, false); btn.innerHTML = '&#128203; Fee Chart'; });
+  };
+
+  function chartPrintDoc(d) {
+    var css = '@page{size:A4 landscape;margin:7mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact;box-sizing:border-box}' +
+      'body{font-family:Arial,Helvetica,sans-serif;font-size:8.2px;color:#0f172a;margin:0}' +
+      '.pg{page-break-after:always}.pg:last-child{page-break-after:auto}' +
+      'h1{font-size:13px;margin:0}.sub{font-size:9.5px;margin:2px 0 3px;color:#1e293b}.leg{font-size:7.6px;color:#475569;margin-bottom:4px}' +
+      'table{width:100%;border-collapse:collapse;table-layout:fixed}' +
+      'th,td{border:1px solid #94a3b8;padding:1.5px 2px;text-align:center;overflow:hidden;word-wrap:break-word;line-height:1.15}' +
+      'thead{display:table-header-group}tr{page-break-inside:avoid}th{background:#e0e7ff;font-size:7.6px}th.cur{background:#a5b4fc}th.up,td.c-up{background:#f1f5f9}' +
+      'th.l,td.l{text-align:left}td.n{text-align:right}td.m b{display:block}td.m i{display:block;font-style:normal;font-size:6.6px}' +
+      'td.c-paid{background:#dcfce7;font-weight:bold;font-size:10.5px;color:#15803d}td.c-part{background:#ffedd5}td.c-adv{background:#dbeafe}td.c-none{color:#94a3b8}' +
+      'td.ty{font-size:6.8px;font-weight:bold;text-transform:uppercase;letter-spacing:0;white-space:nowrap}td.nm{font-weight:bold}td.zero{color:#64748b}td.neg{font-weight:bold}' +
+      'tfoot td{font-weight:bold;background:#f1f5f9}';
+    var school = esc(d.schoolName || 'School');
+    var pages = d.classes.map(function (cls) {
+      return '<div class="pg"><h1>' + school + ' — Fee Chart</h1>' +
+        '<div class="sub">Class <b>' + esc(cls.className) + '</b> &middot; Session ' + esc(d.session) + ' &middot; Position as on <b>' + esc(fmtDateTime(d.asOf)) + '</b> &middot; ' +
+        esc(chartClassLine(cls)) + '</div><div class="leg">' + esc(CHART_LEGEND) + '</div>' + chartTable(d, cls, true) + '</div>';
+    }).join('');
+    return '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Fee Chart ' + esc(d.session) + '</title><style>' + css + '</style></head><body>' + pages +
+      '<script>window.onload=function(){window.print()}<\/script></body></html>';
+  }
+  FR._chartPrintDoc = chartPrintDoc;
+
+  window.frPrintChart = function () {
+    var d = CHART.data;
+    if (!d || !d.classes || !d.classes.length) { toast('Load the chart first', 'error'); return; }
+    var w = window.open('', '_blank', 'width=1200,height=800');
+    if (!w) { toast('Allow pop-ups to print the chart', 'error'); return; }
+    w.document.open(); w.document.write(chartPrintDoc(d)); w.document.close();
+  };
+
+  // one class block (title, legend, header, student lines, totals) starting at row r0; returns the next free row
+  function xlsClassBlock(ws, d, cls, r0) {
+    var NC = 24; // 7 info + 12 months + 5
+    var fills = { 'c-paid': 'FFDCFCE7', 'c-part': 'FFFFEDD5', 'c-adv': 'FFDBEAFE', 'c-due': 'FFFEE2E2', 'c-up': 'FFF1F5F9' };
+    var thin = { style: 'thin', color: { argb: 'FFCBD5E1' } };
+    var border = { top: thin, left: thin, bottom: thin, right: thin };
+    ws.mergeCells(r0, 1, r0, NC);
+    ws.getCell(r0, 1).value = (d.schoolName || 'School') + ' \u2014 Fee Chart \u2014 Class ' + cls.className;
+    ws.getCell(r0, 1).font = { bold: true, size: 13 };
+    ws.mergeCells(r0 + 1, 1, r0 + 1, NC);
+    ws.getCell(r0 + 1, 1).value = 'Session ' + d.session + ' \u00b7 Position as on ' + fmtDateTime(d.asOf) + ' \u00b7 ' + chartClassLine(cls);
+    ws.getCell(r0 + 1, 1).font = { size: 10, color: { argb: 'FF334155' } };
+    ws.mergeCells(r0 + 2, 1, r0 + 2, NC);
+    ws.getCell(r0 + 2, 1).value = CHART_LEGEND;
+    ws.getCell(r0 + 2, 1).font = { size: 9, italic: true, color: { argb: 'FF64748B' } };
+    var head = ['Sr', 'Roll', 'Adm. No.', 'Name', "Father's Name", 'Mobile', 'Fee'].concat(d.months.map(function (m) { return m.label; }))
+      .concat(['Due till today', 'Advance', 'Prev. year due', 'Route', 'T. fee / month']);
+    var hr = ws.getRow(r0 + 3);
+    hr.values = head;
+    hr.height = 30;
+    hr.eachCell(function (c, col) {
+      var m = d.months[col - 8];
+      c.font = { bold: true, size: 9, color: { argb: m && m.category === 'current' ? 'FFFFFFFF' : 'FF1E1B4B' } };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: m ? (m.category === 'current' ? 'FF4F46E5' : m.category === 'upcoming' ? 'FFF1F5F9' : 'FFE0E7FF') : 'FFE0E7FF' } };
+      c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      c.border = border;
+    });
+    var r = r0 + 4;
+    cls.students.forEach(function (st, i) {
+      var lines = [{ label: 'Regular', line: st.regular, k: 'r' }];
+      if (st.transport) lines.push({ label: 'Transport', line: st.transport, k: 't' });
+      lines.forEach(function (ln, j) {
+        var vals = j === 0 ? [i + 1, st.rollNo || '', st.admissionNo || '', st.name, st.fatherName || '', st.phone || ''] : ['', '', '', '', '', ''];
+        vals.push(ln.label);
+        var xs = ln.line.months.map(chartCell);
+        vals = vals.concat(xs.map(chartCellText));
+        vals.push(ln.line.dueTillNow, ln.line.advance, ln.line.previousYearDue);
+        if (ln.k === 't') vals.push(ln.line.routeName || '', ln.line.monthlyFee);
+        else vals.push(lines.length === 1 ? 'No transport' : '', lines.length === 1 ? 0 : '');
+        var row = ws.getRow(r);
+        row.values = vals;
+        row.eachCell({ includeEmpty: true }, function (c, col) {
+          if (col > NC) return;
+          c.border = border;
+          c.font = { size: 9, bold: col === 4 || col === 7 };
+          c.alignment = { vertical: 'middle', horizontal: (col === 4 || col === 5 || col === 23) ? 'left' : 'center' };
+          if (col >= 8 && col <= 19) {
+            var x = xs[col - 8];
+            if (fills[x.cls]) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fills[x.cls] } };
+            if (x.cls === 'c-paid') c.font = { size: 10, bold: true, color: { argb: 'FF15803D' } };
+            if (x.cls === 'c-part') c.font = { size: 9, bold: true, color: { argb: 'FFC2410C' } };
+            if (x.cls === 'c-adv') c.font = { size: 9, bold: true, color: { argb: 'FF1D4ED8' } };
+          }
+          if ((col >= 20 && col <= 22) || col === 24) { c.numFmt = '#,##0'; c.alignment = { vertical: 'middle', horizontal: 'right' }; }
+          if (col === 20 && ln.line.dueTillNow > 0) c.font = { size: 9, bold: true, color: { argb: 'FFB91C1C' } };
+        });
+        r++;
+      });
+      if (lines.length > 1) for (var col = 1; col <= 6; col++) ws.mergeCells(r - 2, col, r - 1, col);
+    });
+    var t = cls.totals;
+    var c1 = ws.getRow(r);
+    c1.values = ['Collected for the month', '', '', '', '', '', ''].concat(t.months.map(function (m) { return m.collected; }));
+    ws.mergeCells(r, 1, r, 7);
+    var c2 = ws.getRow(r + 1);
+    c2.values = ['Still due', '', '', '', '', '', ''].concat(t.months.map(function (m, o) { return d.months[o].category === 'upcoming' ? '' : m.due; }))
+      .concat([t.dueTillNow, t.advance, t.previousYearDue]);
+    ws.mergeCells(r + 1, 1, r + 1, 7);
+    [c1, c2].forEach(function (row) {
+      row.eachCell({ includeEmpty: true }, function (c, col) {
+        if (col > NC) return;
+        c.font = { bold: true, size: 9 };
+        c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+        c.border = border;
+        if (col >= 8) { c.numFmt = '#,##0'; c.alignment = { horizontal: 'right' }; }
+      });
+    });
+    return r + 2;
+  }
+
+  // Excel: with several classes, the first sheet "All classes" has every class one after another, each
+  // starting on a new printed page (same as Print); each class also gets its own sheet after it.
+  window.frChartExcel = function () {
+    var d = CHART.data;
+    if (!d || !d.classes || !d.classes.length) { toast('Load the chart first', 'error'); return; }
+    if (typeof ExcelJS === 'undefined') { toast('Excel export is not available (library not loaded)', 'error'); return; }
+    var wb = new ExcelJS.Workbook();
+    wb.creator = 'Hello School';
+    var widths = [5, 6, 9, 22, 20, 13, 10].concat(d.months.map(function () { return 8; })).concat([11, 9, 9, 16, 9]);
+    var setup = function (titleRows) {
+      var ps = { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+        margins: { left: 0.25, right: 0.25, top: 0.35, bottom: 0.35, header: 0.2, footer: 0.2 } };
+      if (titleRows) ps.printTitlesRow = titleRows;
+      return ps;
+    };
+    var used = {};
+    if (d.classes.length > 1) {
+      var all = wb.addWorksheet('All classes', { pageSetup: setup(null), views: [{ state: 'frozen', xSplit: 7, ySplit: 0 }] });
+      all.columns = widths.map(function (w) { return { width: w }; });
+      var r = 1;
+      d.classes.forEach(function (cls, i) {
+        if (i > 0) all.getRow(r - 1).addPageBreak();   // each class starts on a new printed page
+        r = xlsClassBlock(all, d, cls, r);
+      });
+      used['all classes'] = true;
+    }
+    d.classes.forEach(function (cls) {
+      var name = String(cls.className || 'Class').replace(/[\[\]\*\?\/\\:]/g, ' ').trim().slice(0, 28) || 'Class';
+      var base = name, n = 2;
+      while (used[name.toLowerCase()]) name = base.slice(0, 25) + ' (' + (n++) + ')';
+      used[name.toLowerCase()] = true;
+      var ws = wb.addWorksheet(name, { pageSetup: setup('4:4'), views: [{ state: 'frozen', xSplit: 7, ySplit: 4 }] });
+      ws.columns = widths.map(function (w) { return { width: w }; });
+      xlsClassBlock(ws, d, cls, 1);
+    });
+    var label = d.classes.length === 1 ? String(d.classes[0].className) : 'All_Classes';
+    return wb.xlsx.writeBuffer().then(function (buf) {
+      var blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'Fee_Chart_' + label.replace(/[^a-z0-9]+/gi, '_') + '_' + d.session + '.xlsx';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    }).catch(function (e) { toast('Excel export failed: ' + e.message, 'error'); });
+  };
+
+  function injectChartUi() {
+    var getBtn = document.getElementById('dues-get-btn');
+    if (getBtn && !document.getElementById('fr-chart-btn')) {
+      var b = document.createElement('button');
+      b.className = 'rpt-get-btn fr-chart-btn';
+      b.id = 'fr-chart-btn';
+      b.type = 'button';
+      b.innerHTML = '&#128203; Fee Chart';
+      b.setAttribute('onclick', 'frLoadChart()');
+      getBtn.parentNode.insertBefore(b, getBtn.nextSibling);
+    }
+    var results = document.getElementById('dues-results');
+    if (results && !document.getElementById('fr-chart-results')) {
+      var box = document.createElement('div');
+      box.id = 'fr-chart-results';
+      box.style.display = 'none';
+      results.parentNode.insertBefore(box, results.nextSibling);
+    }
+  }
+
+  /* ═══════════════════════ page text + styles ═══════════════════════ */
+
+  function patchTexts() {
+    var t4 = document.querySelector('#tab4 .fm-card-sub');
+    if (t4) t4.innerHTML = 'Open a student to collect fees. <b>Previous Due</b> shows each unpaid earlier month separately, the <b>Current Month</b> box shows this month, and you can add upcoming months as advance. Every payment gives a numbered receipt that never changes.';
+    var leg = document.querySelector('#tab4 .fm-card > div[style*="flex-wrap:wrap;gap:10px"]');
+    if (leg) leg.style.display = 'none';
+    var t6 = document.querySelector('#tab6 .fm-card-sub');
+    if (t6) t6.textContent = 'Get Dues: students with unpaid months in the selected range. Fee Chart: every student of the class month by month (\u2713 paid), to view, print or download. Each month keeps its own balance (no carry-forward).';
+  }
+
+  var css = '' +
+    '.fr-note{font-size:11px;color:#92400e;background:#fffbeb;border:1px dashed #fcd34d;border-radius:8px;padding:6px 10px;margin:-4px 0 12px}' +
+    '.fr-section{margin-top:14px}.fr-sec-title{font-size:13px;font-weight:900;color:var(--text);margin-bottom:8px}.fr-trn .fr-sec-title{color:#c2410c}' +
+    '.fr-muted{font-size:11px;font-weight:600;color:var(--text3)}.fr-empty,.fr-none{font-size:12px;color:var(--text3);padding:8px 10px}' +
+    '.fr-checkout{border:1.5px solid #c7d2fe;border-radius:14px;padding:12px;background:#fff}.fr-trn .fr-checkout{border-color:#fed7aa}' +
+    '.fr-boxes{display:grid;grid-template-columns:1.25fr 1fr;grid-template-areas:"prev cur" "prev up";gap:10px;align-items:start}.fr-prev{grid-area:prev}.fr-cur{grid-area:cur}.fr-up{grid-area:up}' +
+    '.fr-box{border:1.5px solid var(--border);border-radius:11px;overflow:hidden;background:#fff}.fr-prev{border-color:#fecaca}.fr-cur{border-color:#c7d2fe}.fr-up{border-color:#bfdbfe}' +
+    '.fr-box-head{display:flex;justify-content:space-between;align-items:center;padding:7px 10px;font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:.05em;background:#f8fafc;border-bottom:1px solid var(--border)}' +
+    '.fr-prev .fr-box-head{background:#fef2f2;color:#b91c1c}.fr-cur .fr-box-head{background:#eef2ff;color:#4338ca}.fr-up .fr-box-head{background:#eff6ff;color:#1d4ed8}' +
+    '.fr-box-head label{display:flex;align-items:center;gap:6px;cursor:pointer}.fr-box-head span:last-child{font-family:"JetBrains Mono",monospace;text-transform:none;letter-spacing:0}' +
+    '.fr-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:7px 10px;border-bottom:1px solid #f1f5f9;font-size:12.5px}.fr-row:last-child{border-bottom:none}' +
+    '.fr-row.on{background:#fafaff}.fr-row.auto{background:#eff6ff}.fr-checkout label:not(.fm-label),.fr-checkout label:not(.fm-label):hover{margin:0;padding:0;min-height:0;background:none;text-transform:none;letter-spacing:0;font-size:inherit;color:inherit}.fr-checkout input[type=checkbox],.fr-checkout input[type=radio]{width:15px;height:15px;margin:0}.fr-radio{padding:1px 0!important}.fr-checkout label.fr-online{font-size:12px;font-weight:700;display:flex;gap:6px;align-items:center}.fr-checkout .fr-radio{display:flex;gap:6px;align-items:center;font-size:11.5px}.fr-checkout .fr-box-head label{text-transform:uppercase;letter-spacing:.05em;font-weight:900}.fr-row label{display:flex;align-items:center;gap:8px;flex:1;cursor:pointer;font-weight:800}.fr-prev>div:last-child{max-height:330px;overflow-y:auto}' +
+    '.fr-row input[type=checkbox]{width:15px;height:15px;accent-color:var(--brand)}.fr-amtcell{font-family:"JetBrains Mono",monospace;font-weight:800}' +
+    '.fr-rsub{flex-basis:100%;padding-left:23px;font-size:10.5px;color:var(--text3);font-weight:600}.fr-late{color:#c2410c}.fr-waive{color:#4338ca}.fr-gets{color:#059669}' +
+    '.fr-auto{font-size:9px;font-weight:900;color:#1d4ed8;background:#dbeafe;border-radius:4px;padding:0 5px}' +
+    '.fr-lc{width:80px;padding:3px 6px;border:1.5px solid var(--border);border-radius:6px;font-size:11px}' +
+    '.fr-chips{display:flex;flex-wrap:wrap;gap:5px;padding:7px 10px}.fr-addchip{border:1.5px dashed #93c5fd;background:#fff;color:#1d4ed8;border-radius:7px;padding:3px 8px;font-size:11px;font-weight:800;cursor:pointer}' +
+    '.fr-sum{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0;padding:8px;background:#f8fafc;border-radius:10px}' +
+    '.fr-sum div{flex:1;min-width:95px;display:flex;flex-direction:column;padding:4px 8px}.fr-sum span{font-size:9.5px;font-weight:900;text-transform:uppercase;color:var(--text3);letter-spacing:.05em}' +
+    '.fr-sum b{font-family:"JetBrains Mono",monospace;font-size:13px}.fr-sum .fr-tbp{background:#eef2ff;border-radius:8px}.fr-sum .fr-tbp b{color:var(--brand);font-size:15px}' +
+    '.fr-inputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}.fr-amt{font-weight:900;border-color:var(--brand)!important}' +
+    '.fr-sub{font-size:11px;color:var(--text2);margin-top:4px;font-weight:600}.fr-sub select{font-size:11px;padding:2px 6px;border-radius:5px;width:auto;min-height:0;display:inline-block}' +
+    '.fr-radio{display:block;cursor:pointer;margin:2px 0}' +
+    '.fr-msg{margin-top:10px;padding:8px 12px;border-radius:9px;font-size:12px;font-weight:800}.fr-msg-ok{background:#ecfdf5;color:#047857}.fr-msg-part{background:#fffbeb;color:#b45309}' +
+    '.fr-msg-adv{background:#eff6ff;color:#1d4ed8}.fr-msg-err{background:#fef2f2;color:#b91c1c}' +
+    '.fr-foot{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px}.fr-foot .fm-input{flex:1;min-width:200px}.fr-online{font-size:12px;font-weight:700;display:flex;gap:6px;align-items:center}' +
+    '.fr-pay{min-width:150px}' +
+    '.fr-hist-title{font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:.07em;color:var(--text3);margin:14px 0 6px}' +
+    '.fr-hist{border:1.5px solid var(--border);border-radius:11px;overflow:hidden;background:#fff}' +
+    '.fr-hrow{display:grid;grid-template-columns:minmax(130px,1.1fr) 2fr auto auto;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid #f1f5f9;font-size:12px}' +
+    '.fr-hrow:last-child{border-bottom:none}.fr-hamt{color:var(--text2);font-size:11.5px}.fr-hbal{font-family:"JetBrains Mono",monospace;font-weight:800;text-align:right}' +
+    '.fr-hrc{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px}.fr-rc{display:inline-flex;gap:6px;align-items:center;background:#f8fafc;border:1px solid var(--border);border-radius:7px;padding:2px 8px;font-size:11px}' +
+    '.fr-rc a{color:var(--brand);font-weight:800;text-decoration:none}.fr-rc-amt{font-family:"JetBrains Mono",monospace;color:var(--text2)}.fr-rc .fr-rc-x{color:#dc2626}' +
+    '.fr-chip{font-size:10px;font-weight:900;border-radius:999px;padding:2px 8px}.fr-c-paid{background:#dcfce7;color:#15803d}.fr-c-part{background:#ffedd5;color:#c2410c}.fr-c-due{background:#fee2e2;color:#b91c1c}.fr-c-up{background:#e0e7ff;color:#4338ca}' +
+    '.fr-red{color:#dc2626}.fr-green{color:#059669}' +
+    '.fr-ovl{position:fixed;inset:0;z-index:9999;background:rgba(17,24,39,.55);display:flex;align-items:center;justify-content:center;padding:16px}' +
+    '.fr-dlg{background:#fff;border-radius:16px;max-width:400px;width:100%;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.3)}.fr-dlg-t{font-weight:900;font-size:16px;margin-bottom:6px}' +
+    '.fr-dlg-s{font-size:12.5px;color:var(--text3);margin-bottom:12px;line-height:1.5}.fr-dlg-b{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}' +
+    '.fr-chart-btn{background:linear-gradient(135deg,#4f46e5,#7c3aed)!important;color:#fff!important}' +
+    '.fr-ch-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin:4px 0 8px}' +
+    '.fr-ch-asof{font-size:12.5px;font-weight:800;color:var(--text2)}' +
+    '.fr-ch-legend{font-size:11px;color:var(--text3);margin-bottom:10px;line-height:1.5}' +
+    '.fr-ch-class{background:#fff;border:1.5px solid var(--border);border-radius:14px;margin-bottom:16px;overflow:hidden}' +
+    '.fr-ch-title{padding:10px 14px;font-weight:900;font-size:13.5px;border-bottom:1px solid var(--border);background:#f8fafc;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}' +
+    '.fr-ch-title span{font-weight:700;color:var(--text3);font-size:12px}' +
+    '.fr-ch-wrap{overflow:auto;max-height:72vh}' +
+    'table.fr-ch{border-collapse:separate;border-spacing:0;font-size:11.5px;width:max-content;min-width:100%}' +
+    '.fr-ch th{position:sticky;top:0;z-index:2;background:#eef2ff;color:#3730a3;font-size:10.5px;font-weight:900;padding:7px 6px;border-bottom:1px solid #c7d2fe;border-right:1px solid #e0e7ff;white-space:nowrap;text-align:center;text-transform:none;letter-spacing:0}' +
+    '.fr-ch th.l{text-align:left}.fr-ch th.cur{background:#4f46e5;color:#fff}.fr-ch th.up{background:#f1f5f9;color:#64748b}' +
+    '.fr-ch td{padding:4px 6px;border-bottom:1px solid #f1f5f9;border-right:1px solid #f1f5f9;text-align:center;white-space:nowrap;vertical-align:middle;background:#fff}' +
+    '.fr-ch td.l{text-align:left}.fr-ch td.nm{font-weight:800}.fr-ch td.mono{font-family:"JetBrains Mono",monospace;font-size:10.5px}' +
+    '.fr-ch td.n{text-align:right;font-family:"JetBrains Mono",monospace}' +
+    '.fr-ch td.m{min-width:54px;font-weight:900}.fr-ch td.m b{display:block;font-family:"JetBrains Mono",monospace;font-size:11px}.fr-ch td.m i{display:block;font-style:normal;font-size:9px;font-weight:700;opacity:.85}' +
+    '.fr-ch td.c-paid{background:#dcfce7;color:#15803d;font-size:13px}.fr-ch td.c-part{background:#ffedd5;color:#c2410c}.fr-ch td.c-adv{background:#dbeafe;color:#1d4ed8}' +
+    '.fr-ch td.c-due{background:#fef2f2}.fr-ch td.c-up{background:#f8fafc}.fr-ch td.c-none{color:#cbd5e1}' +
+    '.fr-ch td.ty{font-size:9.5px;font-weight:900;text-transform:uppercase;letter-spacing:.04em}.fr-ch td.ty-r{color:#4338ca}.fr-ch td.ty-t{color:#c2410c}' +
+    '.fr-ch tr.first td{border-top:1px solid #e2e8f0}.fr-ch td.neg{color:#b91c1c;font-weight:800}.fr-ch td.pos{color:#1d4ed8;font-weight:800}.fr-ch td.zero{color:#94a3b8}' +
+    '.fr-ch tfoot td{background:#f8fafc;font-weight:900;border-top:2px solid #c7d2fe}' +
+    '.fr-att{border:1.5px solid #fca5a5;background:#fef2f2;border-radius:14px;padding:12px 14px;margin-bottom:14px}' +
+    '.fr-att-t{font-weight:900;color:#b91c1c;font-size:14px}.fr-att-s{font-size:12px;color:#7f1d1d;margin:4px 0 8px;line-height:1.5}' +
+    '.fr-att-row{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fff;border:1px solid #fecaca;border-radius:10px;padding:8px 10px;margin-top:6px;font-size:12.5px}' +
+    '.fr-att-why{font-size:11px;color:#64748b;margin-top:2px}.fr-att-btn{white-space:nowrap}' +
+    '@media(max-width:760px){.fr-boxes{grid-template-columns:1fr;grid-template-areas:"prev" "cur" "up"}.fr-hrow{grid-template-columns:1fr auto}.fr-hamt{grid-column:1/-1}.fr-att-row{flex-direction:column;align-items:flex-start}}';
+
+  /* ═══════════════════════ which fee system this school uses ═══════════════════════ */
+
+  function loadMode() {
+    return new Promise(function (resolve) {
+      var tries = 0;
+      (function attempt() {
+        req('GET', API_FC + '/mode').then(function (res) {
+          resolve(res && res.data && res.data.mode === 'receipts' ? 'receipts' : 'legacy');
+        }).catch(function (e) {
+          // 404 = a server without the new fee collection → the old screens are right
+          if (e && e.status !== 404 && e.status !== 401 && ++tries < 3) { setTimeout(attempt, 1000); return; }
+          if (e && e.status !== 404 && e.status !== 401 && typeof toast === 'function') {
+            toast('Could not check which fee screens this school uses. Showing the old screens - refresh the page to try again.', 'error');
+          }
+          resolve('legacy');
+        });
+      })();
+    }).then(function (m) { FR.mode = m; return m; });
+  }
+
+  // Each replaced page function runs the new version for 'receipts' schools and the old one otherwise.
+  // Calls made before the mode is known wait for it (they return a Promise then).
+  function dispatcher(name, mine) {
+    return function () {
+      var self = this, args = arguments;
+      var pick = function () { return (FR.mode === 'receipts' ? mine : OLD[name]).apply(self, args); };
+      if (FR.mode) return pick();
+      return FR.modeReady.then(pick);
+    };
+  }
+  TAKEN_OVER.forEach(function (n) {
+    var mine = window[n];
+    if (typeof mine === 'function' && typeof OLD[n] === 'function' && mine !== OLD[n]) window[n] = dispatcher(n, mine);
+  });
+  FR.modeReady = loadMode();
+
+  /* ═══════════════ online payments that need the school's attention ═══════════════ */
+
+  function loadAttention() {
+    return req('GET', API_FC + '/attention').then(function (res) {
+      FR.attention = res.data || [];
+      renderAttention();
+    }).catch(function () { /* not critical: shown again on the next page load */ });
+  }
+  function renderAttention() {
+    var host = document.getElementById('fr-attention');
+    if (!host) {
+      var t4 = document.getElementById('tab4');
+      if (!t4) return;
+      host = document.createElement('div');
+      host.id = 'fr-attention';
+      t4.insertBefore(host, t4.firstChild);
+    }
+    var rows = FR.attention || [];
+    if (!rows.length) { host.innerHTML = ''; host.style.display = 'none'; return; }
+    host.style.display = '';
+    host.innerHTML = '<div class="fr-att"><div class="fr-att-t">&#9888; ' + rows.length + ' online payment' + (rows.length > 1 ? 's need' : ' needs') + ' your attention</div>' +
+      '<div class="fr-att-s">The parent paid in the app, but this money could not go on any unpaid month (for example the month was paid at the desk a moment earlier). ' +
+      'Refund it or settle it with the parent, then mark it as done.</div>' +
+      rows.map(function (r) {
+        return '<div class="fr-att-row"><div><b>' + esc(r.studentName) + '</b>' + (r.className ? ' &middot; ' + esc(r.className) : '') +
+          (r.monthName ? ' &middot; ' + esc(r.monthName) : '') + ' &middot; ' + esc(r.type === 'transport' ? 'Transport' : r.type === 'all' ? 'Fee + Transport' : 'Fee') +
+          ' &middot; <b>' + rs(r.amount) + '</b>' + (r.mobileNo ? ' &middot; ' + esc(r.mobileNo) : '') +
+          '<div class="fr-att-why">' + esc(r.reason) + ' &middot; Easebuzz ID ' + esc(r.easepayid) + (r.receiptNo ? ' &middot; part saved on ' + esc(r.receiptNo) : '') +
+          ' &middot; ' + esc(fmtDateTime(r.createdAt)) + '</div></div>' +
+          '<button type="button" class="btn-secondary fr-att-btn" onclick="frResolveAttention(\'' + esc(r._id) + '\')">Mark as done</button></div>';
+      }).join('') + '</div>';
+  }
+  window.frResolveAttention = function (id) {
+    var r = (FR.attention || []).find(function (x) { return x._id === id; });
+    if (!r) return;
+    var overlay = document.createElement('div');
+    overlay.className = 'fr-ovl';
+    overlay.innerHTML = '<div class="fr-dlg"><div class="fr-dlg-t">' + esc(r.studentName) + ' &middot; ' + rs(r.amount) + '</div>' +
+      '<div class="fr-dlg-s">Write what was done with this money. It is saved with your name.</div>' +
+      '<label class="fm-label">What was done</label><input class="fm-input" id="fr-att-note" maxlength="300" placeholder="e.g. Refunded by UPI on 5 Dec">' +
+      '<div class="fr-dlg-b"><button class="btn-secondary" id="fr-att-no">Back</button><button class="btn-primary" id="fr-att-yes">Mark as done</button></div></div>';
+    document.body.appendChild(overlay);
+    var inp = overlay.querySelector('#fr-att-note');
+    setTimeout(function () { inp.focus(); }, 30);
+    var close = function () { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); };
+    overlay.querySelector('#fr-att-no').onclick = close;
+    overlay.querySelector('#fr-att-yes').onclick = function () {
+      var note = inp.value.trim();
+      if (note.length < 3) { toast('Please write what was done', 'error'); inp.focus(); return; }
+      close();
+      req('POST', API_FC + '/attention/' + id + '/resolve', { note: note }).then(function (res) {
+        toast(res.message || 'Marked as done');
+        return loadAttention();
+      }).catch(function (e) { toast(e.message, 'error'); loadAttention(); });
+    };
+  };
+
+  function boot() {
+    var s = document.createElement('style');
+    s.textContent = css;
+    document.head.appendChild(s);
+    FR.modeReady.then(function (mode) {
+      if (mode !== 'receipts') return;
+      patchTexts();
+      injectChartUi();
+      loadAttention();
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+
+  // test hooks (used by the automated browser test; harmless in production)
+  FR._compute = compute;
+  FR._st = st;
+})();

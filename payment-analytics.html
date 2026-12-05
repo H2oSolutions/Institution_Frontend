@@ -360,7 +360,7 @@ function render(data, session){
   const MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   const trendMap = {};
   (monthlyTrend || []).forEach(row => {
-    const key = `${row._id.year}-${row._id.month}`;
+    const key = `${row._id.year}-${String(row._id.month).padStart(2,'0')}`;   // zero-padded so Oct-Dec sort after Sep
     if(!trendMap[key]) trendMap[key] = { label: `${MONTH_NAMES[row._id.month-1]} ${String(row._id.year).slice(-2)}`, online:0, cash:0 };
     if(row._id.source==='online') trendMap[key].online += row.amount;
     else trendMap[key].cash += row.amount;
