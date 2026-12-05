@@ -1,27 +1,28 @@
-// js/fee-receipts.js — Fee collection with saved receipts (NO carry-forward)
+// js/fee-receipts.js — Fee collection with saved receipts (desk: Previous Due + months ticked in order)
 // Load AFTER js/fee-management.js. Only for schools switched to the new fee collection
 // (GET /api/fee-collection/mode = 'receipts', set by scripts/feeMode.js). For every other
 // school the old screens of fee-management.js run exactly as before. For 'receipts' it replaces:
-//   Tab 4 Fee Status  : list, student detail, checkout (Previous Due / Current Month / Advance), month history
+//   Tab 4 Fee Status  : list, student detail, checkout (Previous Due + months ticked in order), month history
 //   Receipts          : saved on the server, numbered RCPT/2026-27/000001, reprint = identical copy
 //   Tab 5 Collection  : built from saved receipts
 //   Tab 6 Dues        : built from month balances
 // Everything else in fee-management.js (Fee Heads, Transport, Fee Setup, Other Dues,
 // concession modal, transport assignment, delete-code prompt, toasts) is reused as-is.
 //
-// Money rules (same as the server — the server re-checks everything and is final):
-//   • each month keeps its own balance, nothing is carried forward
-//   • money fills the oldest ticked month first
-//   • more money than ticked → next months are auto-ticked; beyond the session → refused
-//   • late fee is added to months (never to upcoming months); waiver goes on one month
+// Money rules (same as the server, utils/feeLedger.js planDesk - the server re-checks everything and is final):
+//   • Previous Due = what earlier receipts left unpaid (minus = advance paid earlier). Always included.
+//   • Months nobody has taken yet are ticked in order, oldest first, no skipping. Nothing starts ticked.
+//   • Money clears the Previous Due first, then the ticked months (oldest first).
+//   • Less money: the rest is the next Previous Due. More money: advance on the next months
+//     (shows as minus Previous Due next time); beyond the session → refused.
+//   • Each month still keeps its own balance (nothing is moved between months).
+//   • late fee only on months that are due (never upcoming); waiver goes on one month of the receipt
 //   • whole rupees only
 
 (function () {
   'use strict';
 
   var API_FC = API_BASE_URL + '/fee-collection';
-  var DEFAULT_TICK_PREVIOUS = true;   // Previous Due rows start ticked (receptionist can untick)
-  var DEFAULT_TICK_CURRENT  = true;   // Current month starts ticked
 
   var FR = {
     data: [],          // students from /status
@@ -94,18 +95,8 @@
   function st(sid, type) {
     var k = sid + '|' + type;
     if (!FR.state[k]) {
-      var stu = stuById(sid);
-      var led = stu && ledgerOf(stu, type);
-      var sel = {};
-      if (led) {
-        led.months.forEach(function (m) {
-          if (m.balance <= 0) return;
-          if (m.category === 'previous' && DEFAULT_TICK_PREVIOUS) sel[m.monthIndex] = true;
-          if (m.category === 'current' && DEFAULT_TICK_CURRENT) sel[m.monthIndex] = true;
-        });
-      }
       FR.state[k] = {
-        sel: sel, late: 0, lateMode: 'each', lateCustom: {}, waiver: 0, waiverMonth: null,
+        sel: {}, late: 0, lateMode: 'each', lateCustom: {}, waiver: 0, waiverMonth: null,
         amountStr: '', touched: false, online: false, remark: '', requestId: newRequestId(), busy: false,
       };
     }
@@ -113,20 +104,41 @@
   }
   function resetState(sid, type) { delete FR.state[sid + '|' + type]; }
 
+  /** Months already taken by a receipt and still unpaid = the Previous Due (oldest first). */
+  function carriedOf(led) { return led.months.filter(function (m) { return m.billed && m.balance > 0; }).sort(function (a, b) { return a.order - b.order; }); }
+  /** Months nobody has taken yet = the months to tick, in this order. */
+  function openOf(led) { return led.months.filter(function (m) { return !m.billed && m.balance > 0; }).sort(function (a, b) { return a.order - b.order; }); }
+
   /**
-   * Returns { lines, totals, autoMonths, lateMap, waiverMonth, errors[], amount, eligibleLate[] }
+   * Mirror of the server's planDesk (utils/feeLedger.js).
+   * Returns { lines, advanceLines, totals, lateMap, waiverMonth, errors[], hint, amount, eligibleLate[], carried[], open[] }
    */
   function compute(stu, type) {
     var led = ledgerOf(stu, type);
     var S = st(stu.studentId, type);
-    var out = { lines: [], totals: null, autoMonths: [], lateMap: {}, waiverMonth: null, errors: [], amount: 0, eligibleLate: [] };
+    var out = { lines: [], advanceLines: [], totals: null, lateMap: {}, waiverMonth: null, errors: [], hint: '', amount: 0, eligibleLate: [], carried: [], open: [] };
     if (!led) return out;
+    var carried = carriedOf(led), open = openOf(led);
+    out.carried = carried; out.open = open;
 
-    var chosen = led.months.filter(function (m) { return S.sel[m.monthIndex] && (m.balance > 0); })
-      .sort(function (a, b) { return a.order - b.order; });
+    // ticked months: the first k open months (the screen only allows that; checked again here)
+    var k = 0;
+    while (k < open.length && S.sel[open[k].monthIndex]) k++;
+    var sel = open.slice(0, k);
+    open.slice(k).forEach(function (m) { if (S.sel[m.monthIndex]) out.errors.push('Months are paid in order - tick ' + open[k].monthName + ' first'); });
+    var credit = open.filter(function (m) { return m.advancePaid > 0; });
+    var missed = credit.filter(function (m) { return !S.sel[m.monthIndex]; })[0];
+    if (missed && (k > 0 || carried.length)) out.errors.push(rs(missed.advancePaid) + ' is already paid in advance for ' + missed.monthName + ' - tick up to ' + missed.monthName);
+    if (!k && !carried.length) {
+      out.hint = credit.length
+        ? rs(credit[0].advancePaid) + ' is already paid in advance for ' + credit[0].monthName + ' - tick ' + credit[0].monthName + ' to use it'
+        : (open.length ? 'Tick the months to pay, starting with ' + open[0].monthName : 'Nothing is due for this session');
+    }
 
-    // late fee distribution (only ticked previous/current months)
-    var eligible = chosen.filter(function (m) { return m.category !== 'upcoming'; });
+    var onReceipt = carried.map(function (m) { return { m: m, kind: 'carried' }; }).concat(sel.map(function (m) { return { m: m, kind: 'selected' }; }));
+
+    // late fee: months of this receipt that are due
+    var eligible = onReceipt.filter(function (x) { return x.m.category !== 'upcoming'; }).map(function (x) { return x.m; });
     out.eligibleLate = eligible.map(function (m) { return m.monthIndex; });
     var late = S.late;
     if (isNaN(late)) out.errors.push('Late fee must be a whole number of rupees');
@@ -142,66 +154,67 @@
       else eligible.forEach(function (m) { out.lateMap[m.monthIndex] = late; });
     }
 
-    // waiver month: chosen one → current month → latest ticked
+    // waiver month: the chosen one -> the last ticked month -> the last Previous Due month
     var wv = S.waiver;
     if (isNaN(wv)) out.errors.push('Waiver must be a whole number of rupees');
-    else if (wv > 0 && chosen.length) {
-      var wm = null;
-      if (S.waiverMonth != null && chosen.some(function (m) { return m.monthIndex === S.waiverMonth; })) wm = S.waiverMonth;
-      else {
-        var cur = chosen.find(function (m) { return m.category === 'current'; });
-        wm = cur ? cur.monthIndex : chosen[chosen.length - 1].monthIndex;
-      }
-      out.waiverMonth = wm;
-    }
+    else if (wv > 0 && onReceipt.length) {
+      var ids = onReceipt.map(function (x) { return x.m.monthIndex; });
+      out.waiverMonth = (S.waiverMonth != null && ids.indexOf(S.waiverMonth) > -1) ? S.waiverMonth
+        : (sel.length ? sel[sel.length - 1].monthIndex : carried[carried.length - 1].monthIndex);
+    } else if (wv > 0) out.errors.push('Tick a month first, then give the waiver');
 
-    function lineFor(m) {
-      var lf = out.lateMap[m.monthIndex] || 0;
-      var before = Math.max(0, m.balance) + lf;
-      var w = (m.monthIndex === out.waiverMonth) ? wv : 0;
-      return { m: m, monthIndex: m.monthIndex, category: m.category, balanceBefore: Math.max(0, m.balance), lateFee: lf, waiver: w, maxWaiver: before, dueNow: before - w, paid: 0, auto: false };
+    function lineOf(m, kind) {
+      return { m: m, kind: kind, monthIndex: m.monthIndex, category: m.category, balanceBefore: m.balance,
+        fullDue: kind === 'carried' ? m.balance : m.fullDue, advanceBefore: kind === 'carried' ? 0 : m.advancePaid,
+        lateFee: 0, waiver: 0, dueNow: m.balance, paid: 0, balanceAfter: m.balance };
     }
-    var lines = chosen.map(lineFor);
-    lines.forEach(function (l) {
-      if (l.waiver > l.maxWaiver) out.errors.push('Waiver ' + rs(l.waiver) + ' is more than ' + l.m.monthName + '\'s balance ' + rs(l.maxWaiver));
+    var lines = onReceipt.map(function (x) {
+      var l = lineOf(x.m, x.kind);
+      l.lateFee = out.lateMap[x.m.monthIndex] || 0;
+      var before = x.m.balance + l.lateFee;
+      l.waiver = (x.m.monthIndex === out.waiverMonth) ? wv : 0;
+      if (l.waiver > before) out.errors.push('Waiver ' + rs(l.waiver) + ' is more than ' + x.m.monthName + '\'s balance ' + rs(before));
+      l.dueNow = before - l.waiver;
+      return l;
     });
 
-    var baseToBePaid = lines.reduce(function (s, l) { return s + Math.max(0, l.dueNow); }, 0);
-    var amount = S.touched ? wholeRupees(S.amountStr) : baseToBePaid;
+    var toBePaid = lines.reduce(function (s, l) { return s + Math.max(0, l.dueNow); }, 0);
+    var amount = S.touched ? wholeRupees(S.amountStr) : toBePaid;
     if (isNaN(amount)) { out.errors.push('Amount receiving must be a whole number of rupees'); amount = 0; }
     out.amount = amount;
 
-    // auto-tick months after the last ticked month when more money is received
-    if (amount > baseToBePaid && !out.errors.length) {
-      var lastOrder = chosen.length ? chosen[chosen.length - 1].order : -1;
-      var need = amount - baseToBePaid;
-      var candidates = led.months.filter(function (m) { return !S.sel[m.monthIndex] && m.balance > 0 && m.order > lastOrder; })
-        .sort(function (a, b) { return a.order - b.order; });
-      for (var i = 0; i < candidates.length && need > 0; i++) {
-        var al = lineFor(candidates[i]);
-        al.auto = true;
-        lines.push(al);
-        out.autoMonths.push(candidates[i].monthIndex);
-        need -= al.dueNow;
-      }
-      if (need > 0) out.errors.push('Amount is ' + rs(need) + ' more than everything due for this session');
+    // Previous Due first, then the ticked months - oldest first in each
+    var left = amount;
+    lines.forEach(function (l) { var tk = Math.min(left, Math.max(0, l.dueNow)); l.paid = tk; left -= tk; l.balanceAfter = l.dueNow - tk; });
+    // more money: advance on the next months nobody has taken yet
+    var adv = [];
+    for (var i = k; i < open.length && left > 0; i++) {
+      var al = lineOf(open[i], 'advance');
+      al.paid = Math.min(left, open[i].balance);
+      al.balanceAfter = open[i].balance - al.paid;
+      left -= al.paid;
+      adv.push(al);
     }
-    lines.sort(function (a, b) { return a.m.order - b.m.order; });
+    if (left > 0 && !out.errors.length) out.errors.push('Amount is ' + rs(left) + ' more than everything due for this session');
 
-    var toBePaid = lines.reduce(function (s, l) { return s + Math.max(0, l.dueNow); }, 0);
-    var left = Math.min(amount, toBePaid);
-    lines.forEach(function (l) { var t = Math.min(left, Math.max(0, l.dueNow)); l.paid = t; left -= t; l.balanceAfter = l.dueNow - t; });
-
-    var pick = function (cat) { return lines.filter(function (l) { return l.category === cat; }).reduce(function (s, l) { return s + l.balanceBefore; }, 0); };
+    var carriedTotal = lines.filter(function (l) { return l.kind === 'carried'; }).reduce(function (s, l) { return s + l.balanceBefore; }, 0);
+    var creditUsed = lines.filter(function (l) { return l.kind === 'selected'; }).reduce(function (s, l) { return s + l.advanceBefore; }, 0);
+    var previousDue = carriedTotal - creditUsed;
+    var monthsDue = lines.filter(function (l) { return l.kind === 'selected'; }).reduce(function (s, l) { return s + l.fullDue; }, 0);
+    // before anything is ticked, the box still shows the whole Previous Due (incl. advance as minus)
+    var shownPrev = (k || carried.length) ? previousDue : carriedTotal - credit.reduce(function (s, m) { return s + m.advancePaid; }, 0);
     out.totals = {
-      previousDue: pick('previous'), currentDue: pick('current'), upcoming: pick('upcoming'),
-      totalDues: lines.reduce(function (s, l) { return s + l.balanceBefore; }, 0),
+      previousDue: previousDue, shownPreviousDue: shownPrev, monthsDue: monthsDue,
+      totalDues: previousDue + monthsDue,
       lateFee: lines.reduce(function (s, l) { return s + l.lateFee; }, 0),
       waiver: lines.reduce(function (s, l) { return s + l.waiver; }, 0),
-      toBePaid: toBePaid, paid: Math.min(amount, toBePaid), balanceAfter: toBePaid - Math.min(amount, toBePaid),
+      toBePaid: toBePaid, paid: amount,
+      advance: adv.reduce(function (s, l) { return s + l.paid; }, 0),
+      balanceAfter: toBePaid - amount,
     };
     out.lines = lines;
-    if (!lines.length) out.errors.push('Tick at least one month');
+    out.advanceLines = adv;
+    if (!lines.length) { if (!out.errors.length) out.errors.push(out.hint || 'Tick a month to pay'); }
     else if (amount === 0 && !out.totals.waiver && !out.totals.lateFee) out.errors.push('Enter the amount received');
     return out;
   }
@@ -368,9 +381,8 @@
 
     html += '<div class="fr-checkout" id="' + p + '">' +
       '<div class="fr-boxes">' +
-        '<div class="fr-box fr-prev"><div class="fr-box-head"><label><input type="checkbox" id="' + p + '-prevall" onchange="frTickAll(\'' + sid + '\',\'' + type + '\',\'previous\',this.checked)"> Previous Due</label><span id="' + p + '-prevtotal"></span></div><div id="' + p + '-prev"></div></div>' +
-        '<div class="fr-box fr-cur"><div class="fr-box-head"><span>Current Month</span><span id="' + p + '-curtotal"></span></div><div id="' + p + '-cur"></div></div>' +
-        '<div class="fr-box fr-up"><div class="fr-box-head"><span>Advance (upcoming months)</span><span id="' + p + '-uptotal"></span></div><div id="' + p + '-up"></div></div>' +
+        '<div class="fr-box fr-prev"><div class="fr-box-head"><span>Previous Due</span><span id="' + p + '-prevtotal"></span></div><div id="' + p + '-prev"></div></div>' +
+        '<div class="fr-box fr-mon"><div class="fr-box-head"><span>Months (tick in order)</span><span id="' + p + '-montotal"></span></div><div id="' + p + '-mon"></div></div>' +
       '</div>' +
       '<div class="fr-sum" id="' + p + '-sum"></div>' +
       '<div class="fr-inputs">' +
@@ -421,27 +433,48 @@
 
   /* ═══════════════════ checkout rendering (dynamic parts) ═══════════════════ */
 
+  var TAG = { previous: '<span class="fr-tag fr-t-old">overdue</span>', current: '<span class="fr-tag fr-t-cur">this month</span>', upcoming: '<span class="fr-tag fr-t-up">upcoming</span>' };
+
+  /** One month to tick (not taken by any receipt yet). */
   function monthRow(sid, type, m, S, c) {
     var line = c.lines.find(function (l) { return l.monthIndex === m.monthIndex; });
+    var advLine = c.advanceLines.find(function (l) { return l.monthIndex === m.monthIndex; });
     var ticked = !!S.sel[m.monthIndex];
-    var auto = line && line.auto;
     var sub = [];
-    if (m.paid > 0 || m.waiver > 0) sub.push('Fee ' + rs(m.charge) + (m.lateFee ? ' + late ' + rs(m.lateFee) : '') + (m.waiver ? ' &minus; waived ' + rs(m.waiver) : '') + ' &middot; paid ' + rs(m.paid));
-    else if (m.lateFee) sub.push('includes late fee ' + rs(m.lateFee));
+    if (m.advancePaid > 0) sub.push('<span class="fr-gets">' + rs(m.advancePaid) + ' already paid in advance (in the Previous Due)</span>');
     if (line && line.lateFee) sub.push('<span class="fr-late">+ late fee ' + rs(line.lateFee) + '</span>');
     if (line && line.waiver) sub.push('<span class="fr-waive">&minus; waiver ' + rs(line.waiver) + '</span>');
-    if (line && (ticked || auto) && (auto || line.balanceAfter > 0 || line.paid < line.dueNow)) sub.push('<span class="fr-gets">receives ' + rs(line.paid) + (line.balanceAfter > 0 ? ', ' + rs(line.balanceAfter) + ' stays due' : '') + '</span>');
+    if (line && line.paid < line.dueNow) sub.push('<span class="fr-gets">receives ' + rs(line.paid) + ', ' + rs(line.balanceAfter) + ' goes to the next Previous Due</span>');
+    if (advLine) sub.push('<span class="fr-gets">gets ' + rs(advLine.paid) + ' as advance</span>');
     var custom = '';
     if (S.lateMode === 'custom' && ticked && m.category !== 'upcoming' && c.eligibleLate.length > 1) {
       custom = '<input class="fr-lc" inputmode="numeric" placeholder="late Rs." value="' + esc(S.lateCustom[m.monthIndex] || '') + '" onclick="event.stopPropagation()" oninput="frLateCustom(\'' + sid + '\',\'' + type + '\',' + m.monthIndex + ',this.value)">';
     }
-    return '<div class="fr-row' + (ticked || auto ? ' on' : '') + (auto ? ' auto' : '') + '">' +
-      '<label><input type="checkbox" ' + (ticked || auto ? 'checked' : '') + (auto ? ' disabled title="Ticked automatically because of the extra amount"' : '') +
+    return '<div class="fr-row' + (ticked ? ' on' : '') + (advLine ? ' auto' : '') + '">' +
+      '<label><input type="checkbox" ' + (ticked ? 'checked' : '') +
       ' onchange="frTick(\'' + sid + '\',\'' + type + '\',' + m.monthIndex + ',this.checked)">' +
-      '<span class="fr-mn">' + esc(monthLabel(m)) + (auto ? ' <span class="fr-auto">auto</span>' : '') + '</span></label>' +
+      '<span class="fr-mn">' + esc(monthLabel(m)) + ' ' + (TAG[m.category] || '') + '</span></label>' +
       custom +
-      '<span class="fr-amtcell">' + rs(m.balance) + '</span>' +
+      '<span class="fr-amtcell">' + rs(m.fullDue) + '</span>' +
       (sub.length ? '<div class="fr-rsub">' + sub.join(' &middot; ') + '</div>' : '') +
+    '</div>';
+  }
+
+  /** One month of the Previous Due (already on a receipt, still unpaid). */
+  function carriedRow(sid, type, m, S, c) {
+    var line = c.lines.find(function (l) { return l.monthIndex === m.monthIndex; });
+    var sub = ['left on an earlier receipt'];
+    if (line && line.lateFee) sub.push('<span class="fr-late">+ late fee ' + rs(line.lateFee) + '</span>');
+    if (line && line.waiver) sub.push('<span class="fr-waive">&minus; waiver ' + rs(line.waiver) + '</span>');
+    if (line && line.paid < line.dueNow) sub.push('<span class="fr-gets">receives ' + rs(line.paid) + '</span>');
+    var custom = '';
+    if (S.lateMode === 'custom' && m.category !== 'upcoming' && c.eligibleLate.length > 1) {
+      custom = '<input class="fr-lc" inputmode="numeric" placeholder="late Rs." value="' + esc(S.lateCustom[m.monthIndex] || '') + '" oninput="frLateCustom(\'' + sid + '\',\'' + type + '\',' + m.monthIndex + ',this.value)">';
+    }
+    return '<div class="fr-row on">' +
+      '<span class="fr-mn">' + esc(monthLabel(m)) + '</span>' + custom +
+      '<span class="fr-amtcell">' + rs(m.balance) + '</span>' +
+      '<div class="fr-rsub">' + sub.join(' &middot; ') + '</div>' +
     '</div>';
   }
 
@@ -453,56 +486,42 @@
     if (!led || !document.getElementById(p)) return;
     var S = st(sid, type);
     var c = compute(stu, type);
-
-    var prev = led.months.filter(function (m) { return m.category === 'previous' && m.balance > 0; });
-    var cur = led.months.filter(function (m) { return m.category === 'current'; });
-    var up = led.months.filter(function (m) { return m.category === 'upcoming' && m.balance > 0; });
-
-    // Previous box
-    document.getElementById(p + '-prev').innerHTML = prev.length
-      ? prev.map(function (m) { return monthRow(sid, type, m, S, c); }).join('')
-      : '<div class="fr-none">No previous dues &#10003;</div>';
-    var pa = document.getElementById(p + '-prevall');
-    pa.disabled = !prev.length;
-    pa.checked = prev.length > 0 && prev.every(function (m) { return S.sel[m.monthIndex]; });
-    document.getElementById(p + '-prevtotal').textContent = rs(prev.reduce(function (s, m) { return s + m.balance; }, 0));
-
-    // Current box
-    var curHtml;
-    if (!cur.length) curHtml = '<div class="fr-none">' + (FR.meta && FR.meta.currentOrder < 0 ? 'Session has not started yet' : 'Session is over') + '</div>';
-    else if (cur[0].charge + cur[0].lateFee === 0) curHtml = '<div class="fr-none">No ' + (type === 'transport' ? 'transport ' : '') + 'fee in ' + esc(cur[0].monthName) + '</div>';
-    else if (cur[0].balance <= 0) curHtml = '<div class="fr-none fr-green">' + esc(monthLabel(cur[0])) + ' paid &#10003;</div>';
-    else curHtml = monthRow(sid, type, cur[0], S, c);
-    document.getElementById(p + '-cur').innerHTML = curHtml;
-    document.getElementById(p + '-curtotal').textContent = cur.length && cur[0].balance > 0 ? rs(cur[0].balance) : '';
-
-    // Upcoming box: ticked/auto rows + chips to add
-    var upOn = up.filter(function (m) { return S.sel[m.monthIndex] || c.autoMonths.indexOf(m.monthIndex) > -1; });
-    var upOff = up.filter(function (m) { return upOn.indexOf(m) === -1; });
-    document.getElementById(p + '-up').innerHTML =
-      upOn.map(function (m) { return monthRow(sid, type, m, S, c); }).join('') +
-      (upOff.length ? '<div class="fr-chips">' + upOff.map(function (m) {
-        return '<button type="button" class="fr-addchip" onclick="frTick(\'' + sid + '\',\'' + type + '\',' + m.monthIndex + ',true)">+ ' + esc(m.shortName) + ' ' + rs(m.balance) + '</button>';
-      }).join('') + '</div>' : (upOn.length ? '' : '<div class="fr-none">No upcoming months</div>'));
-    document.getElementById(p + '-uptotal').textContent = upOn.length ? rs(upOn.reduce(function (s, m) { return s + m.balance; }, 0)) : '';
-
-    // Summary bar  (1) previous  (2) current  (3) total = 1+2(+advance)  (4) waiver  (5) late fee  (6) to be paid = 3 − 4 + 5
     var T = c.totals;
+
+    // Previous Due box: what earlier receipts left (always included), advance shown as minus
+    var credit = c.open.filter(function (m) { return m.advancePaid > 0; });
+    var prevHtml = c.carried.map(function (m) { return carriedRow(sid, type, m, S, c); }).join('') +
+      credit.map(function (m) {
+        return '<div class="fr-row"><span class="fr-mn">Advance paid earlier</span><span class="fr-amtcell fr-green">&minus; ' + rs(m.advancePaid) + '</span>' +
+          '<div class="fr-rsub">kept for ' + esc(monthLabel(m)) + ' &mdash; used when ' + esc(m.monthName) + ' is ticked</div></div>';
+      }).join('');
+    document.getElementById(p + '-prev').innerHTML = prevHtml || '<div class="fr-none">Nothing left from earlier receipts &#10003;</div>';
+    var shown = T.shownPreviousDue;
+    var prevTotal = document.getElementById(p + '-prevtotal');
+    prevTotal.textContent = shown < 0 ? '\u2212 ' + rs(-shown) : rs(shown);
+    prevTotal.parentNode.parentNode.classList.toggle('fr-clear', shown <= 0);   // green box when nothing is owed
+
+    // Months box: months nobody has taken yet, in order
+    document.getElementById(p + '-mon').innerHTML = c.open.length
+      ? c.open.map(function (m) { return monthRow(sid, type, m, S, c); }).join('')
+      : '<div class="fr-none fr-green">All months of this session are taken &#10003;</div>';
+    document.getElementById(p + '-montotal').textContent = T.monthsDue ? rs(T.monthsDue) : '';
+
+    // Summary bar  Previous Due + Months = Total Dues; − waiver + late fee = To Be Paid
+    var neg = function (v) { return v < 0 ? '&minus; ' + rs(-v) : rs(v); };
     document.getElementById(p + '-sum').innerHTML =
-      '<div><span>Previous Due</span><b>' + rs(T.previousDue) + '</b></div>' +
-      '<div><span>Current Due</span><b>' + rs(T.currentDue) + '</b></div>' +
-      (T.upcoming ? '<div><span>Advance</span><b>' + rs(T.upcoming) + '</b></div>' : '') +
-      '<div><span>Total Dues</span><b>' + rs(T.totalDues) + '</b></div>' +
+      '<div><span>Previous Due</span><b>' + neg(T.shownPreviousDue) + '</b></div>' +
+      '<div><span>Months</span><b>' + rs(T.monthsDue) + '</b></div>' +
+      '<div><span>Total Dues</span><b>' + neg(c.lines.length ? T.totalDues : T.shownPreviousDue) + '</b></div>' +
       '<div><span>Waiver</span><b>&minus; ' + rs(T.waiver) + '</b></div>' +
       '<div><span>Late Fee</span><b>+ ' + rs(T.lateFee) + '</b></div>' +
       '<div class="fr-tbp"><span>To Be Paid</span><b>' + rs(T.toBePaid) + '</b></div>';
 
     // waiver month picker
     var wEl = document.getElementById(p + '-wmonth');
-    var chosen = c.lines.filter(function (l) { return !l.auto; });
-    if (S.waiver > 0 && chosen.length > 1) {
+    if (S.waiver > 0 && c.lines.length > 1) {
       wEl.innerHTML = 'Waiver on <select onchange="frWaiverMonth(\'' + sid + '\',\'' + type + '\',this.value)">' +
-        chosen.map(function (l) { return '<option value="' + l.monthIndex + '"' + (l.monthIndex === c.waiverMonth ? ' selected' : '') + '>' + esc(l.m.monthName) + '</option>'; }).join('') +
+        c.lines.map(function (l) { return '<option value="' + l.monthIndex + '"' + (l.monthIndex === c.waiverMonth ? ' selected' : '') + '>' + esc(l.m.monthName) + (l.kind === 'carried' ? ' (previous due)' : '') + '</option>'; }).join('') +
         '</select>';
     } else if (S.waiver > 0 && c.waiverMonth != null) {
       wEl.innerHTML = 'Waiver on ' + esc(MONTHS[c.waiverMonth]);
@@ -527,27 +546,28 @@
       lEl.innerHTML = '<span class="fr-red">Upcoming months cannot have a late fee</span>';
     } else lEl.innerHTML = '';
 
-    // amount field auto-fill
+    // amount field auto-fill: Previous Due + ticked months (until the clerk types an amount)
     var amtEl = document.getElementById(p + '-amt');
-    if (!S.touched && document.activeElement !== amtEl) amtEl.value = c.totals.toBePaid ? String(c.totals.toBePaid) : '';
+    if (!S.touched && document.activeElement !== amtEl) amtEl.value = T.toBePaid > 0 ? String(T.toBePaid) : '';
 
     // preview
     var pv = document.getElementById(p + '-preview');
     var btn = document.getElementById(p + '-btn');
     if (c.errors.length) {
-      pv.innerHTML = '<div class="fr-msg fr-msg-err">&#9888; ' + c.errors.map(esc).join('<br>') + '</div>';
+      var onlyHint = !c.lines.length && c.errors.length === 1 && c.errors[0] === c.hint;
+      pv.innerHTML = '<div class="fr-msg ' + (onlyHint ? 'fr-msg-part' : 'fr-msg-err') + '">' + (onlyHint ? '' : '&#9888; ') + c.errors.map(esc).join('<br>') + '</div>';
       btn.disabled = true;
       btn.textContent = 'Pay Now';
     } else {
       var msg;
-      if (c.autoMonths.length) {
-        msg = '<div class="fr-msg fr-msg-adv">&#10003; Extra amount goes to ' + c.autoMonths.map(function (mi) { return MONTHS[mi]; }).join(', ') +
-          ' (ticked automatically)' + (T.balanceAfter > 0 ? ' &middot; ' + rs(T.balanceAfter) + ' stays due' : '') + '</div>';
+      if (T.advance > 0) {
+        msg = '<div class="fr-msg fr-msg-adv">&#10003; ' + rs(T.advance) + ' extra is kept as advance (for ' +
+          c.advanceLines.map(function (l) { return l.m.monthName; }).join(', ') + ') &mdash; shows as &minus;' + rs(T.advance) + ' Previous Due next time</div>';
       } else if (T.balanceAfter > 0) {
-        var still = c.lines.filter(function (l) { return l.balanceAfter > 0; }).map(function (l) { return l.m.monthName + ' ' + rs(l.balanceAfter); });
-        msg = '<div class="fr-msg fr-msg-part">&#9888; Partial &mdash; ' + rs(T.balanceAfter) + ' stays due (' + esc(still.join(', ')) + ')</div>';
+        msg = '<div class="fr-msg fr-msg-part">&#9888; ' + rs(T.balanceAfter) + ' stays unpaid &mdash; it will show as Previous Due next time</div>';
       } else {
-        msg = '<div class="fr-msg fr-msg-ok">&#10003; Exact &mdash; clears ' + c.lines.length + ' month' + (c.lines.length > 1 ? 's' : '') + '</div>';
+        msg = '<div class="fr-msg fr-msg-ok">&#10003; Exact &mdash; clears ' + (c.carried.length ? 'the Previous Due' + (c.lines.length > c.carried.length ? ' and ' : '') : '') +
+          (c.lines.length > c.carried.length ? (c.lines.length - c.carried.length) + ' month' + (c.lines.length - c.carried.length > 1 ? 's' : '') : '') + '</div>';
       }
       pv.innerHTML = msg;
       btn.disabled = S.busy;
@@ -557,20 +577,19 @@
 
   /* ═══════════════════════ checkout events ═══════════════════════ */
 
+  // Months are paid in order: ticking a month ticks every earlier one; unticking it unticks every later one.
   window.frTick = function (sid, type, mi, on) {
     var S = st(sid, type);
-    if (on) S.sel[mi] = true; else delete S.sel[mi];
-    if (!on) delete S.lateCustom[mi];
-    S.touched = false;            // re-fill amount from the new selection
-    refreshPanel(sid, type);
-  };
-  window.frTickAll = function (sid, type, cat, on) {
-    var stu = stuById(sid), S = st(sid, type);
-    ledgerOf(stu, type).months.forEach(function (m) {
-      if (m.category !== cat || m.balance <= 0) return;
-      if (on) S.sel[m.monthIndex] = true; else { delete S.sel[m.monthIndex]; delete S.lateCustom[m.monthIndex]; }
+    var open = openOf(ledgerOf(stuById(sid), type));
+    var at = open.findIndex(function (m) { return m.monthIndex === mi; });
+    if (at < 0) return;
+    open.forEach(function (m, i) {
+      if (on ? i <= at : i >= at) {
+        if (on) S.sel[m.monthIndex] = true;
+        else { delete S.sel[m.monthIndex]; delete S.lateCustom[m.monthIndex]; }
+      }
     });
-    S.touched = false;
+    S.touched = false;            // re-fill amount from the new selection
     refreshPanel(sid, type);
   };
   window.frInput = function (sid, type, field, val) {
@@ -611,7 +630,7 @@
     var session = currentSession || document.getElementById('st-session').value;
     var body = {
       studentId: sid, session: session, type: type,
-      months: c.lines.map(function (l) { return l.monthIndex; }),
+      months: c.lines.filter(function (l) { return l.kind === 'selected'; }).map(function (l) { return l.monthIndex; }),
       amountReceived: c.totals.paid,
       lateFees: c.lateMap,
       waiver: c.waiverMonth != null && c.totals.waiver > 0 ? { monthIndex: c.waiverMonth, amount: c.totals.waiver } : null,
@@ -634,7 +653,7 @@
     }).catch(function (e) {
       if (win) win.close();
       S.busy = false;
-      if (e.code === 'STALE' || e.code === 'ALREADY_PAID') {
+      if (['STALE', 'ALREADY_PAID', 'IN_PREVIOUS_DUE', 'NOT_IN_ORDER', 'ADVANCE_MONTH'].indexOf(e.code) > -1) {
         toast(e.message, 'error');
         resetState(sid, type);
         return reloadStudent(sid);
@@ -720,6 +739,60 @@
         (r.gateway.convenienceFee ? '<br>Convenience fee ' + inr(r.gateway.convenienceFee) + ' paid with this payment (not part of the fee)' : '') + '</div>'
       : '';
     var acct = r.account ? '<div class="acct">Total ' + (isT ? 'transport ' : '') + 'fee due till date after this payment: <b>' + inr(r.account.dueTillNowAfter) + '</b></div>' : '';
+    if (r.layout === 'carry') {
+      // Desk receipt the "Previous Due" way: what earlier receipts left + the months taken now
+      var signed = function (v) { return v < 0 ? '&minus; ' + inr(-v) : inr(v); };
+      var C = r.carry || {};
+      var lines = r.lines || [];
+      var carriedLines = lines.filter(function (l) { return l.kind === 'carried'; });
+      var tagOf = { previous: 'Overdue', current: 'This month', upcoming: 'Upcoming' };
+      var prevParts = (C.items || []).map(function (it) { return esc(it.monthName) + ' ' + (it.year || '') + ' ' + inr(it.amount); });
+      var prevNotes = [];
+      if (prevParts.length) prevNotes.push('left on earlier receipts: ' + prevParts.join(', '));
+      (C.credits || []).forEach(function (it) { prevNotes.push('advance paid earlier &minus;' + inr(it.amount) + ' (for ' + esc(it.monthName) + ')'); });
+      carriedLines.forEach(function (l) {
+        if (l.lateFee) prevNotes.push('+ late fee ' + inr(l.lateFee) + ' on ' + esc(l.monthName));
+        if (l.waiver) prevNotes.push('&minus; waiver ' + inr(l.waiver) + ' on ' + esc(l.monthName));
+      });
+      var n = 0;
+      rows = '';
+      if (T.previousDue || prevNotes.length) {
+        var prevDueNow = T.previousDue + carriedLines.reduce(function (s, l) { return s + l.lateFee - l.waiver; }, 0);
+        rows += '<tr><td class="c-sn">' + (++n) + '</td><td><b>Previous Due</b>' + (prevNotes.length ? '<div class="sub">' + prevNotes.join(' &middot; ') + '</div>' : '') + '</td>' +
+          '<td class="c-amt">' + signed(prevDueNow) + '</td><td class="c-amt">' + inr(carriedLines.reduce(function (s, l) { return s + l.paid; }, 0)) + '</td></tr>';
+      }
+      lines.filter(function (l) { return l.kind === 'selected'; }).forEach(function (l) {
+        var heads = (l.heads || []).map(function (h) { return esc(h.name); }).join(', ');
+        var notes = [];
+        if (l.lateFee) notes.push('+ Late fee ' + inr(l.lateFee));
+        if (l.waiver) notes.push('&minus; Waiver ' + inr(l.waiver));
+        if (l.balanceAfter > 0) notes.push('<span style="color:#dc2626;font-weight:800">' + inr(l.balanceAfter) + ' unpaid</span>');
+        rows += '<tr><td class="c-sn">' + (++n) + '</td><td><b>' + esc(l.monthName) + ' ' + (l.year || '') + '</b> <span class="cat">' + (tagOf[l.category] || '') + '</span>' +
+          (heads ? '<div class="sub">' + heads + '</div>' : '') + (notes.length ? '<div class="sub">' + notes.join(' &middot; ') + '</div>' : '') + '</td>' +
+          '<td class="c-amt">' + inr((l.fullDue != null ? l.fullDue : l.dueNow) + l.lateFee - l.waiver) + '</td><td class="c-amt">' + inr(l.paid) + '</td></tr>';
+      });
+      lines.filter(function (l) { return l.kind === 'advance'; }).forEach(function (l) {
+        rows += '<tr><td class="c-sn">' + (++n) + '</td><td><b>Advance</b> <span class="cat">kept for ' + esc(l.monthName) + ' ' + (l.year || '') + '</span></td>' +
+          '<td class="c-amt">&ndash;</td><td class="c-amt">' + inr(l.paid) + '</td></tr>';
+      });
+      tot = '<tr><td>Previous Due</td><td>' + signed(T.previousDue) + '</td></tr>' +
+        '<tr><td>Months</td><td>' + inr(T.monthsDue) + '</td></tr>' +
+        '<tr><td>Total Dues</td><td>' + signed(T.totalDues) + '</td></tr>' +
+        (T.waiver ? '<tr><td>Waiver</td><td>&minus; ' + inr(T.waiver) + '</td></tr>' : '') +
+        (T.lateFee ? '<tr><td>Late Fee</td><td>+ ' + inr(T.lateFee) + '</td></tr>' : '') +
+        '<tr class="g"><td>To Be Paid</td><td>' + inr(T.toBePaid) + '</td></tr>' +
+        '<tr class="p"><td>Amount Paid</td><td>' + inr(T.paid) + '</td></tr>' +
+        (T.balanceAfter < 0 ? '<tr><td>Advance kept</td><td>' + inr(-T.balanceAfter) + '</td></tr>' : '<tr><td>Balance</td><td>' + inr(T.balanceAfter) + '</td></tr>');
+      banner = T.balanceAfter > 0
+        ? '<div class="bal-due">Balance ' + inr(T.balanceAfter) + ' &mdash; shows as Previous Due on the next receipt</div>'
+        : T.balanceAfter < 0
+          ? '<div class="bal-ok">&#10003; Advance ' + inr(-T.balanceAfter) + ' kept &mdash; shows as &minus;' + inr(-T.balanceAfter) + ' Previous Due next time</div>'
+          : '<div class="bal-ok">&#10003; Nothing left unpaid on this receipt</div>';
+      var notDue = r.account && r.account.notDueYetAfter > 0
+        ? ' &middot; plus ' + inr(r.account.notDueYetAfter) + ' left on ' + esc((r.account.notDueYetMonths || []).join(', ') || 'upcoming months') + ', not due yet'
+        : '';
+      acct = r.account ? '<div class="acct">Total ' + (isT ? 'transport ' : '') + 'fee still unpaid till today (all months, after this payment): <b>' + inr(r.account.dueTillNowAfter) + '</b>' + notDue + '</div>' : '';
+    }
     var cancelled = r.status === 'cancelled'
       ? '<div class="cxl">CANCELLED</div><div class="cxl-note">Cancelled on ' + esc(fmtDateTime(r.cancelledAt)) + ' by ' + esc(r.cancelledBy ? r.cancelledBy.name : '') + ' &mdash; ' + esc(r.cancelReason || '') + '</div>'
       : '';
@@ -1295,7 +1368,7 @@
 
   function patchTexts() {
     var t4 = document.querySelector('#tab4 .fm-card-sub');
-    if (t4) t4.innerHTML = 'Open a student to collect fees. <b>Previous Due</b> shows each unpaid earlier month separately, the <b>Current Month</b> box shows this month, and you can add upcoming months as advance. Every payment gives a numbered receipt that never changes.';
+    if (t4) t4.innerHTML = 'Open a student to collect fees. <b>Previous Due</b> is what earlier receipts left unpaid (a minus means advance paid earlier). Tick the <b>months</b> being paid, in order. Every payment gives a numbered receipt that never changes.';
     var leg = document.querySelector('#tab4 .fm-card > div[style*="flex-wrap:wrap;gap:10px"]');
     if (leg) leg.style.display = 'none';
     var t6 = document.querySelector('#tab6 .fm-card-sub');
@@ -1307,10 +1380,13 @@
     '.fr-section{margin-top:14px}.fr-sec-title{font-size:13px;font-weight:900;color:var(--text);margin-bottom:8px}.fr-trn .fr-sec-title{color:#c2410c}' +
     '.fr-muted{font-size:11px;font-weight:600;color:var(--text3)}.fr-empty,.fr-none{font-size:12px;color:var(--text3);padding:8px 10px}' +
     '.fr-checkout{border:1.5px solid #c7d2fe;border-radius:14px;padding:12px;background:#fff}.fr-trn .fr-checkout{border-color:#fed7aa}' +
-    '.fr-boxes{display:grid;grid-template-columns:1.25fr 1fr;grid-template-areas:"prev cur" "prev up";gap:10px;align-items:start}.fr-prev{grid-area:prev}.fr-cur{grid-area:cur}.fr-up{grid-area:up}' +
-    '.fr-box{border:1.5px solid var(--border);border-radius:11px;overflow:hidden;background:#fff}.fr-prev{border-color:#fecaca}.fr-cur{border-color:#c7d2fe}.fr-up{border-color:#bfdbfe}' +
+    '.fr-boxes{display:grid;grid-template-columns:1fr 1.25fr;gap:10px;align-items:start}' +
+    '.fr-box{border:1.5px solid var(--border);border-radius:11px;overflow:hidden;background:#fff}.fr-prev{border-color:#fecaca}.fr-mon{border-color:#c7d2fe}' +
     '.fr-box-head{display:flex;justify-content:space-between;align-items:center;padding:7px 10px;font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:.05em;background:#f8fafc;border-bottom:1px solid var(--border)}' +
-    '.fr-prev .fr-box-head{background:#fef2f2;color:#b91c1c}.fr-cur .fr-box-head{background:#eef2ff;color:#4338ca}.fr-up .fr-box-head{background:#eff6ff;color:#1d4ed8}' +
+    '.fr-prev .fr-box-head{background:#fef2f2;color:#b91c1c}.fr-mon .fr-box-head{background:#eef2ff;color:#4338ca}' +
+    '.fr-prev.fr-clear{border-color:#bbf7d0}.fr-prev.fr-clear .fr-box-head{background:#f0fdf4;color:#15803d}' +
+    '.fr-tag{font-size:9px;font-weight:900;border-radius:4px;padding:0 5px;text-transform:uppercase;letter-spacing:.03em}.fr-t-old{color:#b91c1c;background:#fee2e2}.fr-t-cur{color:#4338ca;background:#e0e7ff}.fr-t-up{color:#475569;background:#f1f5f9}' +
+    '.fr-mon>div:last-child{max-height:360px;overflow-y:auto}' +
     '.fr-box-head label{display:flex;align-items:center;gap:6px;cursor:pointer}.fr-box-head span:last-child{font-family:"JetBrains Mono",monospace;text-transform:none;letter-spacing:0}' +
     '.fr-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:7px 10px;border-bottom:1px solid #f1f5f9;font-size:12.5px}.fr-row:last-child{border-bottom:none}' +
     '.fr-row.on{background:#fafaff}.fr-row.auto{background:#eff6ff}.fr-checkout label:not(.fm-label),.fr-checkout label:not(.fm-label):hover{margin:0;padding:0;min-height:0;background:none;text-transform:none;letter-spacing:0;font-size:inherit;color:inherit}.fr-checkout input[type=checkbox],.fr-checkout input[type=radio]{width:15px;height:15px;margin:0}.fr-radio{padding:1px 0!important}.fr-checkout label.fr-online{font-size:12px;font-weight:700;display:flex;gap:6px;align-items:center}.fr-checkout .fr-radio{display:flex;gap:6px;align-items:center;font-size:11.5px}.fr-checkout .fr-box-head label{text-transform:uppercase;letter-spacing:.05em;font-weight:900}.fr-row label{display:flex;align-items:center;gap:8px;flex:1;cursor:pointer;font-weight:800}.fr-prev>div:last-child{max-height:330px;overflow-y:auto}' +
