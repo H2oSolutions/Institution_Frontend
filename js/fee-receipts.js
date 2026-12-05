@@ -717,7 +717,7 @@
     }
     var gw = r.gateway && r.gateway.easepayid
       ? '<div class="imp">Paid online in the parent app &middot; Easebuzz ID ' + esc(r.gateway.easepayid) + (r.gateway.txnid ? ' &middot; Order ' + esc(r.gateway.txnid) : '') +
-        (r.gateway.convenienceFee ? '<br>Convenience fee ' + inr(r.gateway.convenienceFee) + ' was charged by the payment gateway (not part of the fee)' : '') + '</div>'
+        (r.gateway.convenienceFee ? '<br>Convenience fee ' + inr(r.gateway.convenienceFee) + ' paid with this payment (not part of the fee)' : '') + '</div>'
       : '';
     var acct = r.account ? '<div class="acct">Total ' + (isT ? 'transport ' : '') + 'fee due till date after this payment: <b>' + inr(r.account.dueTillNowAfter) + '</b></div>' : '';
     var cancelled = r.status === 'cancelled'
