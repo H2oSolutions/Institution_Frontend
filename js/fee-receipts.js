@@ -745,11 +745,12 @@
       var C = r.carry || {};
       var lines = r.lines || [];
       var carriedLines = lines.filter(function (l) { return l.kind === 'carried'; });
-      var tagOf = { previous: 'Overdue', current: 'This month', upcoming: 'Upcoming' };
-      var prevParts = (C.items || []).map(function (it) { return esc(it.monthName) + ' ' + (it.year || '') + ' ' + inr(it.amount); });
+      var tagOf = { previous: '', current: 'This month', upcoming: 'Upcoming' };   // no "Overdue" on a paid month the parent holds
+      var mLabel = function (x) { return esc(x.monthName) + ' ' + (x.year || ''); };
+      var prevParts = (C.items || []).map(function (it) { return mLabel(it) + ' ' + inr(it.amount); });
       var prevNotes = [];
-      if (prevParts.length) prevNotes.push('left on earlier receipts: ' + prevParts.join(', '));
-      (C.credits || []).forEach(function (it) { prevNotes.push('advance paid earlier &minus;' + inr(it.amount) + ' (for ' + esc(it.monthName) + ')'); });
+      if (prevParts.length) prevNotes.push('balance of ' + prevParts.join(', '));
+      (C.credits || []).forEach(function (it) { prevNotes.push('advance already paid for ' + mLabel(it) + ' &minus;' + inr(it.amount)); });
       carriedLines.forEach(function (l) {
         if (l.lateFee) prevNotes.push('+ late fee ' + inr(l.lateFee) + ' on ' + esc(l.monthName));
         if (l.waiver) prevNotes.push('&minus; waiver ' + inr(l.waiver) + ' on ' + esc(l.monthName));
@@ -766,13 +767,13 @@
         var notes = [];
         if (l.lateFee) notes.push('+ Late fee ' + inr(l.lateFee));
         if (l.waiver) notes.push('&minus; Waiver ' + inr(l.waiver));
-        if (l.balanceAfter > 0) notes.push('<span style="color:#dc2626;font-weight:800">' + inr(l.balanceAfter) + ' unpaid</span>');
+        if (l.balanceAfter > 0) notes.push('<span style="color:#dc2626;font-weight:800">balance due ' + inr(l.balanceAfter) + '</span>');
         rows += '<tr><td class="c-sn">' + (++n) + '</td><td><b>' + esc(l.monthName) + ' ' + (l.year || '') + '</b> <span class="cat">' + (tagOf[l.category] || '') + '</span>' +
           (heads ? '<div class="sub">' + heads + '</div>' : '') + (notes.length ? '<div class="sub">' + notes.join(' &middot; ') + '</div>' : '') + '</td>' +
           '<td class="c-amt">' + inr((l.fullDue != null ? l.fullDue : l.dueNow) + l.lateFee - l.waiver) + '</td><td class="c-amt">' + inr(l.paid) + '</td></tr>';
       });
       lines.filter(function (l) { return l.kind === 'advance'; }).forEach(function (l) {
-        rows += '<tr><td class="c-sn">' + (++n) + '</td><td><b>Advance</b> <span class="cat">kept for ' + esc(l.monthName) + ' ' + (l.year || '') + '</span></td>' +
+        rows += '<tr><td class="c-sn">' + (++n) + '</td><td><b>Advance</b> <span class="cat">for ' + esc(l.monthName) + ' ' + (l.year || '') + '</span></td>' +
           '<td class="c-amt">&ndash;</td><td class="c-amt">' + inr(l.paid) + '</td></tr>';
       });
       tot = '<tr><td>Previous Due</td><td>' + signed(T.previousDue) + '</td></tr>' +
@@ -782,16 +783,32 @@
         (T.lateFee ? '<tr><td>Late Fee</td><td>+ ' + inr(T.lateFee) + '</td></tr>' : '') +
         '<tr class="g"><td>To Be Paid</td><td>' + inr(T.toBePaid) + '</td></tr>' +
         '<tr class="p"><td>Amount Paid</td><td>' + inr(T.paid) + '</td></tr>' +
-        (T.balanceAfter < 0 ? '<tr><td>Advance kept</td><td>' + inr(-T.balanceAfter) + '</td></tr>' : '<tr><td>Balance</td><td>' + inr(T.balanceAfter) + '</td></tr>');
+        (T.balanceAfter < 0 ? '<tr><td>Advance</td><td>' + inr(-T.balanceAfter) + '</td></tr>' : '<tr><td>Balance</td><td>' + inr(T.balanceAfter) + '</td></tr>');
+      // Plain words for the parent: what is still due (or paid ahead) and for which month
+      var byDate = function (a, b) { return ((a.year || 0) * 12 + a.monthIndex) - ((b.year || 0) * 12 + b.monthIndex); };
+      var owing = [], seen = {};
+      lines.forEach(function (l) {
+        if (l.kind !== 'carried' && l.kind !== 'selected') return;
+        seen[l.monthIndex] = true;
+        if (l.balanceAfter > 0) owing.push({ monthIndex: l.monthIndex, monthName: l.monthName, year: l.year, amount: l.balanceAfter });
+      });
+      (C.items || []).forEach(function (it) { if (!seen[it.monthIndex]) owing.push(it); });   // previous-due months this payment did not reach
+      owing.sort(byDate);
+      var ahead = lines.filter(function (l) { return l.kind === 'advance'; })
+        .map(function (l) { return { monthIndex: l.monthIndex, monthName: l.monthName, year: l.year, amount: l.paid }; }).sort(byDate);
+      var whichMonths = function (arr, total) {   // '' when the months do not add up (then only the amount is shown)
+        if (!arr.length || arr.reduce(function (s, x) { return s + x.amount; }, 0) !== total) return '';
+        return arr.length === 1 ? ' for ' + mLabel(arr[0]) : ' (' + arr.map(function (x) { return mLabel(x) + ' ' + inr(x.amount); }).join(', ') + ')';
+      };
       banner = T.balanceAfter > 0
-        ? '<div class="bal-due">Balance ' + inr(T.balanceAfter) + ' &mdash; shows as Previous Due on the next receipt</div>'
+        ? '<div class="bal-due">Balance due: ' + inr(T.balanceAfter) + whichMonths(owing, T.balanceAfter) + '</div>'
         : T.balanceAfter < 0
-          ? '<div class="bal-ok">&#10003; Advance ' + inr(-T.balanceAfter) + ' kept &mdash; shows as &minus;' + inr(-T.balanceAfter) + ' Previous Due next time</div>'
-          : '<div class="bal-ok">&#10003; Nothing left unpaid on this receipt</div>';
+          ? '<div class="bal-ok">&#10003; ' + inr(-T.balanceAfter) + ' paid in advance' + whichMonths(ahead, -T.balanceAfter) + '</div>'
+          : '<div class="bal-ok">&#10003; No balance due on this receipt</div>';
       var notDue = r.account && r.account.notDueYetAfter > 0
-        ? ' &middot; plus ' + inr(r.account.notDueYetAfter) + ' left on ' + esc((r.account.notDueYetMonths || []).join(', ') || 'upcoming months') + ', not due yet'
+        ? ' &middot; ' + inr(r.account.notDueYetAfter) + ' (' + esc((r.account.notDueYetMonths || []).join(', ') || 'upcoming months') + ') is due later'
         : '';
-      acct = r.account ? '<div class="acct">Total ' + (isT ? 'transport ' : '') + 'fee still unpaid till today (all months, after this payment): <b>' + inr(r.account.dueTillNowAfter) + '</b>' + notDue + '</div>' : '';
+      acct = r.account ? '<div class="acct">Total ' + (isT ? 'transport ' : '') + 'fee due till today: <b>' + inr(r.account.dueTillNowAfter) + '</b>' + notDue + '</div>' : '';
     }
     var cancelled = r.status === 'cancelled'
       ? '<div class="cxl">CANCELLED</div><div class="cxl-note">Cancelled on ' + esc(fmtDateTime(r.cancelledAt)) + ' by ' + esc(r.cancelledBy ? r.cancelledBy.name : '') + ' &mdash; ' + esc(r.cancelReason || '') + '</div>'
