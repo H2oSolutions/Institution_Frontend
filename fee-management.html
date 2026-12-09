@@ -727,6 +727,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:#f1f5f9;color:var(--t
     <button class="fm-tab" id="tab5-btn" onclick="switchTab(5)"><div class="fm-tab-num">5</div>Collection Report</button>
     <button class="fm-tab" id="tab6-btn" onclick="switchTab(6)"><div class="fm-tab-num">6</div>Dues Report</button>
     <button class="fm-tab" id="tab7-btn" onclick="switchTab(7)"><div class="fm-tab-num">7</div>Other Dues</button>
+    <button class="fm-tab" id="tab8-btn" onclick="switchTab(8)"><div class="fm-tab-num">8</div>History</button>
   </div>
 
   <!-- TAB 1: FEE HEADS -->
@@ -930,22 +931,22 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:#f1f5f9;color:var(--t
       <div class="rpt-filter-bar">
         <div class="rpt-filter-group">
           <label>Session</label>
-          <select id="dues-session" class="fm-select"></select>
+          <select id="dues-session" class="fm-select" onchange="duesFiltersChanged()"></select>
         </div>
         <div class="rpt-filter-group">
           <label>Class</label>
-          <select id="dues-class" class="fm-select" onchange="loadDuesReport()">
+          <select id="dues-class" class="fm-select" onchange="duesFiltersChanged()">
             <option value="">All Classes</option>
           </select>
         </div>
         
         <div class="rpt-filter-group">
           <label>From Month</label>
-          <input type="month" id="dues-from" class="fm-input" onchange="loadDuesReport()">
+          <input type="month" id="dues-from" class="fm-input" onchange="duesFiltersChanged()">
         </div>
         <div class="rpt-filter-group">
           <label>To Month</label>
-          <input type="month" id="dues-to" class="fm-input" onchange="loadDuesReport()">
+          <input type="month" id="dues-to" class="fm-input" onchange="duesFiltersChanged()">
         </div>
         
         <div class="search-wrap fm-form-group" style="flex:2; margin-bottom: 0;">
@@ -955,7 +956,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:#f1f5f9;color:var(--t
         </div>
 
         <button class="rpt-get-btn" id="dues-get-btn" onclick="loadDuesReport()">
-          &#128202; Get Dues
+          &#128202; Dues Report
         </button>
       </div>
     </div>
@@ -1078,6 +1079,41 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:#f1f5f9;color:var(--t
         </table>
       </div>
     </div>
+  </div>
+
+  <!-- TAB 8: HISTORY (school admin only) — every fee change: who, when, what -->
+  <div id="tab8" style="display:none">
+    <div class="fm-card">
+      <div class="fm-card-title">&#128338; History</div>
+      <div class="fm-card-sub">Every fee change, newest first: receipts cancelled, waivers, fee setup, fee heads, concessions, other dues, fee notices, transport and the security code. Who did it, when, and what changed.</div>
+      <div class="rpt-filter-bar">
+        <div class="rpt-filter-group"><label>From</label><input type="date" id="hist-from" class="fm-input"></div>
+        <div class="rpt-filter-group"><label>To</label><input type="date" id="hist-to" class="fm-input"></div>
+        <div class="rpt-filter-group">
+          <label>Type</label>
+          <select id="hist-area" class="fm-select">
+            <option value="all">Everything</option>
+            <option value="receipt">Receipts cancelled</option>
+            <option value="waiver">Waivers</option>
+            <option value="feeSetup">Fee setup</option>
+            <option value="feeHead">Fee heads</option>
+            <option value="concession">Concessions</option>
+            <option value="otherDue">Other dues</option>
+            <option value="notice">Fee notices (app)</option>
+            <option value="transport">Transport</option>
+            <option value="security">Security code</option>
+          </select>
+        </div>
+        <div class="search-wrap fm-form-group" style="flex:2; margin-bottom: 0;">
+          <label class="fm-label">Search</label>
+          <span class="search-icon">&#128269;</span>
+          <input type="text" id="hist-search" class="fm-input" placeholder="Student, receipt no., staff name..." oninput="frHistFilter()">
+        </div>
+        <button class="rpt-get-btn" id="hist-get-btn" onclick="frLoadHistory()">&#128338; Show</button>
+      </div>
+      <div id="hist-student" style="display:none"></div>
+    </div>
+    <div id="hist-results"></div>
   </div>
 
   <!-- TAB 5: COLLECTION REPORT DASHBOARD -->

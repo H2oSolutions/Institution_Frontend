@@ -177,6 +177,8 @@ var pendingMonthDelete = null;
   if (!perms.tab5) { var t5 = document.getElementById('tab5-btn'); if (t5) t5.style.display = 'none'; }
   if (!perms.tab6) { var t6 = document.getElementById('tab6-btn'); if (t6) t6.style.display = 'none'; }
   if (!perms.tab7) { var t7 = document.getElementById('tab7-btn'); if (t7) t7.style.display = 'none'; }
+  // History (who changed what) is for the school admin only
+  var t8 = document.getElementById('tab8-btn'); if (t8) t8.style.display = 'none';
 
   // 2. Auto-route to the first available tab
   if (perms.tab4) switchTab(4); // Priority: Fee Collection
@@ -298,7 +300,7 @@ function loadAllStudents() {
 }
 
 function switchTab(n) {
-  [1, 2, 3, 4, 5, 6, 7].forEach(function(i) {
+  [1, 2, 3, 4, 5, 6, 7, 8].forEach(function(i) {
     var el = document.getElementById('tab' + i);
     var btn = document.getElementById('tab' + i + '-btn');
     if (el) el.style.display = i === n ? 'block' : 'none';
@@ -322,6 +324,7 @@ function switchTab(n) {
   if (n === 5) { initReportTab(); initFinancialOverview(); }
   if (n === 6) { initDuesTab(); }
   if (n === 7) { populateExtraFeeClasses(); }
+  if (n === 8 && typeof window.frOpenHistory === 'function') window.frOpenHistory();
 }
 
 
@@ -7373,6 +7376,13 @@ function initDuesTab() {
   }
 }
 
+// Changing the session, class or months only clears the old results. Nothing loads until
+// "Dues Report" or "Fee Chart" is pressed, so picking months never starts a report nobody asked for.
+function duesFiltersChanged() {
+  var r = document.getElementById('dues-results'); if (r) r.style.display = 'none';
+  var c = document.getElementById('fr-chart-results'); if (c) c.style.display = 'none';
+}
+
 function loadDuesReport() {
   var session = document.getElementById('dues-session').value;
   var classId = document.getElementById('dues-class').value;
@@ -7454,7 +7464,7 @@ function loadDuesReport() {
       document.getElementById('dues-results').style.display = 'block';
     })
     .catch(function(e) { toast(e.message, 'error'); })
-    .finally(function() { setLoading(btn, false); btn.innerHTML = '&#128202; Get Dues'; });
+    .finally(function() { setLoading(btn, false); btn.innerHTML = '&#128202; Dues Report'; });
 }
 
 function renderDuesTable() {

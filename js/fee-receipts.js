@@ -65,6 +65,13 @@
       dt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
   }
   function modeLabel(m) { return m === 'manual_online' ? 'Online (Desk)' : m === 'online' ? 'Online (App)' : 'Cash'; }
+  // "December 2026": the receipt's own month in India time (the dues on it were worked out for this month)
+  function istMonthYear(d) {
+    var t = new Date(d).getTime();
+    if (isNaN(t)) return '';
+    var dt = new Date(t + 330 * 60000);
+    return MONTHS[dt.getUTCMonth()] + ' ' + dt.getUTCFullYear();
+  }
   function stuById(sid) { return FR.data.find(function (s) { return s.studentId === sid; }); }
   function ledgerOf(stu, type) { return type === 'regular' ? stu.regular : stu.transportLedger; }
   function monthOf(led, mi) { return led.months.find(function (m) { return m.monthIndex === mi; }); }
@@ -366,8 +373,32 @@
 
     html += sectionHtml(stu, 'regular');
     if (stu.transportLedger) html += sectionHtml(stu, 'transport');
+    html += cancelledHtml(stu);
+    if (isAdmin) {
+      html += '<div class="fr-hlink"><a href="javascript:void(0)" onclick="frStudentHistory(\'' + sid + '\')">&#128338; See every change for ' + esc(stu.name) + ' (History)</a></div>';
+    }
     return html;
   }
+
+  // Cancelled receipts stay on the student's account, so a receipt a parent brings back months later
+  // can be found and explained (who cancelled it, when and why). They count for nothing.
+  function cancelledHtml(stu) {
+    var list = stu.cancelledReceipts || [];
+    if (!list.length) return '';
+    return '<div class="fr-cx"><div class="fr-cx-title">&#10060; Cancelled receipts <span class="fr-cx-n">' + list.length + '</span>' +
+      '<span class="fr-muted">not counted in any total</span></div>' +
+      list.map(function (c) {
+        return '<div class="fr-cx-row">' +
+          '<div class="fr-cx-no"><a href="javascript:void(0)" onclick="frPrintReceipt(\'' + c.receiptId + '\')" title="View / print (shows CANCELLED)">&#128424; ' + esc(c.receiptNo) + '</a>' +
+          '<div class="fr-muted">' + (c.type === 'transport' ? 'Transport' : 'Regular') + (c.months && c.months.length ? ' &middot; ' + esc(c.months.join(', ')) : '') +
+          ' &middot; made ' + esc(fmtDateTime(c.receivedAt)) + '</div></div>' +
+          '<div class="fr-cx-amt"><s>' + rs(c.paid) + '</s></div>' +
+          '<div class="fr-cx-why">Cancelled ' + esc(fmtDateTime(c.cancelledAt)) + (c.cancelledBy ? ' by <b>' + esc(c.cancelledBy) + '</b>' : '') +
+          '<br>Reason: ' + esc(c.cancelReason || '-') + '</div>' +
+        '</div>';
+      }).join('') + '</div>';
+  }
+  FR._cancelledHtml = cancelledHtml;
 
   function sectionHtml(stu, type) {
     var sid = stu.studentId;
@@ -718,9 +749,9 @@
     if (T.lateFee) tot += '<tr><td>Late Fee</td><td>+ ' + inr(T.lateFee) + '</td></tr>';
     tot += '<tr class="g"><td>To Be Paid</td><td>' + inr(T.toBePaid) + '</td></tr>';
     tot += '<tr class="p"><td>Amount Paid</td><td>' + inr(T.paid) + '</td></tr>';
-    var banner = T.balanceAfter > 0
-      ? '<div class="bal-due">Balance Due on these months &mdash; ' + inr(T.balanceAfter) + '</div>'
-      : '<div class="bal-ok">&#10003; Selected months fully paid</div>';
+    if (T.balanceAfter > 0) tot += '<tr><td>Balance</td><td>' + inr(T.balanceAfter) + '</td></tr>';
+    // No red "balance" bar: the big dues line below already says what is still due
+    var banner = T.balanceAfter > 0 ? '' : '<div class="bal-ok">&#10003; Selected months fully paid</div>';
     var imported = '';
     if (r.source === 'import') {
       var parts = (r.legacy && r.legacy.parts) || [];
@@ -738,7 +769,12 @@
       ? '<div class="imp">Paid online in the parent app &middot; Easebuzz ID ' + esc(r.gateway.easepayid) + (r.gateway.txnid ? ' &middot; Order ' + esc(r.gateway.txnid) : '') +
         (r.gateway.convenienceFee ? '<br>Convenience fee ' + inr(r.gateway.convenienceFee) + ' paid with this payment (not part of the fee)' : '') + '</div>'
       : '';
-    var acct = r.account ? '<div class="acct">Total ' + (isT ? 'transport ' : '') + 'fee due till date after this payment: <b>' + inr(r.account.dueTillNowAfter) + '</b></div>' : '';
+    var duesLine = function (extra) {
+      if (!r.account) return '';
+      var amt = r.account.dueTillNowAfter;
+      return '<div class="acct ' + (amt > 0 ? 'due' : 'clear') + '">Total ' + (isT ? 'transport ' : '') + 'dues till ' + esc(istMonthYear(r.receivedAt)) + ': <b>' + inr(amt) + '</b></div>' + (extra || '');
+    };
+    var acct = duesLine();
     if (r.layout === 'carry') {
       // Desk receipt the "Previous Due" way: what earlier receipts left + the months taken now
       var signed = function (v) { return v < 0 ? '&minus; ' + inr(-v) : inr(v); };
@@ -784,31 +820,23 @@
         '<tr class="g"><td>To Be Paid</td><td>' + inr(T.toBePaid) + '</td></tr>' +
         '<tr class="p"><td>Amount Paid</td><td>' + inr(T.paid) + '</td></tr>' +
         (T.balanceAfter < 0 ? '<tr><td>Advance</td><td>' + inr(-T.balanceAfter) + '</td></tr>' : '<tr><td>Balance</td><td>' + inr(T.balanceAfter) + '</td></tr>');
-      // Plain words for the parent: what is still due (or paid ahead) and for which month
+      // Plain words for the parent: what was paid ahead and for which month
       var byDate = function (a, b) { return ((a.year || 0) * 12 + a.monthIndex) - ((b.year || 0) * 12 + b.monthIndex); };
-      var owing = [], seen = {};
-      lines.forEach(function (l) {
-        if (l.kind !== 'carried' && l.kind !== 'selected') return;
-        seen[l.monthIndex] = true;
-        if (l.balanceAfter > 0) owing.push({ monthIndex: l.monthIndex, monthName: l.monthName, year: l.year, amount: l.balanceAfter });
-      });
-      (C.items || []).forEach(function (it) { if (!seen[it.monthIndex]) owing.push(it); });   // previous-due months this payment did not reach
-      owing.sort(byDate);
       var ahead = lines.filter(function (l) { return l.kind === 'advance'; })
         .map(function (l) { return { monthIndex: l.monthIndex, monthName: l.monthName, year: l.year, amount: l.paid }; }).sort(byDate);
       var whichMonths = function (arr, total) {   // '' when the months do not add up (then only the amount is shown)
         if (!arr.length || arr.reduce(function (s, x) { return s + x.amount; }, 0) !== total) return '';
         return arr.length === 1 ? ' for ' + mLabel(arr[0]) : ' (' + arr.map(function (x) { return mLabel(x) + ' ' + inr(x.amount); }).join(', ') + ')';
       };
-      banner = T.balanceAfter > 0
-        ? '<div class="bal-due">Balance due: ' + inr(T.balanceAfter) + whichMonths(owing, T.balanceAfter) + '</div>'
+      // No red "balance" bar: the big dues line below already says what is still due
+      banner = T.balanceAfter > 0 ? ''
         : T.balanceAfter < 0
           ? '<div class="bal-ok">&#10003; ' + inr(-T.balanceAfter) + ' paid in advance' + whichMonths(ahead, -T.balanceAfter) + '</div>'
           : '<div class="bal-ok">&#10003; No balance due on this receipt</div>';
       var notDue = r.account && r.account.notDueYetAfter > 0
-        ? ' &middot; ' + inr(r.account.notDueYetAfter) + ' (' + esc((r.account.notDueYetMonths || []).join(', ') || 'upcoming months') + ') is due later'
+        ? '<div class="acct-sub">' + inr(r.account.notDueYetAfter) + ' (' + esc((r.account.notDueYetMonths || []).join(', ') || 'upcoming months') + ') is due later</div>'
         : '';
-      acct = r.account ? '<div class="acct">Total ' + (isT ? 'transport ' : '') + 'fee due till today: <b>' + inr(r.account.dueTillNowAfter) + '</b>' + notDue + '</div>' : '';
+      acct = duesLine(notDue);
     }
     var cancelled = r.status === 'cancelled'
       ? '<div class="cxl">CANCELLED</div><div class="cxl-note">Cancelled on ' + esc(fmtDateTime(r.cancelledAt)) + ' by ' + esc(r.cancelledBy ? r.cancelledBy.name : '') + ' &mdash; ' + esc(r.cancelReason || '') + '</div>'
@@ -826,7 +854,9 @@
       'table.tot{margin:4px 14px 6px auto;width:62%;border-collapse:collapse}table.tot td{font-size:10.5px;padding:1px 6px;color:#64748b}table.tot td+td{text-align:right;font-family:monospace;font-weight:800;color:#1e293b}' +
       'table.tot tr.g td{border-top:1.5px solid #0f172a;color:#0f172a;font-weight:900;font-size:12px}table.tot tr.p td{color:#4f46e5;font-weight:900;font-size:12.5px}' +
       '.bal-due{text-align:center;font-size:11.5px;font-weight:900;color:#fff;background:#dc2626;padding:4px}.bal-ok{text-align:center;font-size:11px;font-weight:800;color:#065f46;background:#d1fae5;padding:4px}' +
-      '.acct{padding:4px 14px;font-size:9.5px;color:#64748b}.words{padding:4px 14px;background:#f8fafc;border-top:1px solid #eef2f7;font-size:9.5px;color:#64748b}.words b{color:#0f172a}' +
+      '.acct{margin:6px 14px 4px;padding:7px 10px;border:1.5px solid #cbd5e1;border-radius:7px;text-align:center;font-size:13px;font-weight:800;color:#0f172a}' +
+      '.acct b{font-size:16px;font-family:monospace;margin-left:2px}.acct.due{border-color:#fca5a5;background:#fef2f2;color:#991b1b}.acct.clear{border-color:#a7f3d0;background:#ecfdf5;color:#065f46}' +
+      '.acct-sub{text-align:center;font-size:9.5px;color:#64748b;margin:-1px 14px 5px}.words{padding:4px 14px;background:#f8fafc;border-top:1px solid #eef2f7;font-size:9.5px;color:#64748b}.words b{color:#0f172a}' +
       '.rm{padding:3px 14px;font-size:9.5px;color:#64748b}.foot{display:flex;justify-content:space-between;align-items:flex-end;padding:10px 14px}.rec{font-size:10px;font-weight:800;color:#059669}' +
       '.sig{text-align:center}.sl{width:110px;border-top:1px solid #cbd5e1;margin-bottom:3px}.sg{font-size:8.5px;color:#94a3b8;font-weight:700}' +
       '.btns{display:flex;justify-content:center;gap:8px;padding:0 14px 12px}.btns button{border-radius:7px;padding:7px 20px;font-size:12px;font-weight:800;cursor:pointer;border:none}.bp{background:#4f46e5;color:#fff}.bc{background:#f1f5f9;color:#475569}' +
@@ -1028,6 +1058,21 @@
     var tr = ws.addRow({ mo: 'TOTAL', amt: total });
     tr.font = { bold: true };
     ws.getRow(1).font = { bold: true };
+    if (RPT.cancelled.length) {
+      var wc = wb.addWorksheet('Cancelled');
+      wc.columns = [
+        { header: '#', key: 'n', width: 5 }, { header: 'Receipt No', key: 'no', width: 22 }, { header: 'Made On', key: 'dt', width: 22 },
+        { header: 'Type', key: 'type', width: 10 }, { header: 'Student', key: 'stu', width: 24 }, { header: 'Class', key: 'cls', width: 10 },
+        { header: 'Months', key: 'mo', width: 22 }, { header: 'Amount (not counted)', key: 'amt', width: 14 },
+        { header: 'Cancelled On', key: 'cdt', width: 22 }, { header: 'Cancelled By', key: 'cby', width: 18 }, { header: 'Reason', key: 'why', width: 36 },
+      ];
+      RPT.cancelled.forEach(function (r, i) {
+        var s = r.snapshot || {};
+        wc.addRow({ n: i + 1, no: r.receiptNo, dt: fmtDateTime(r.receivedAt), type: r.type === 'transport' ? 'Transport' : 'Regular', stu: s.studentName, cls: s.className,
+          mo: monthsText(r), amt: r.totals.paid, cdt: fmtDateTime(r.cancelledAt), cby: r.cancelledBy ? r.cancelledBy.name : '', why: r.cancelReason || '' });
+      });
+      wc.getRow(1).font = { bold: true };
+    }
     wb.xlsx.writeBuffer().then(function (buf) {
       var a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
@@ -1089,7 +1134,7 @@
       renderDuesTable();
       document.getElementById('dues-results').style.display = 'block';
     }).catch(function (e) { toast(e.message, 'error'); })
-      .finally(function () { setLoading(btn, false); btn.innerHTML = '&#128202; Get Dues'; });
+      .finally(function () { setLoading(btn, false); btn.innerHTML = '&#128202; Dues Report'; });
   };
 
   /* ═══════════════════════ Tab 6: class fee chart ═══════════════════════ */
@@ -1381,6 +1426,178 @@
     }
   }
 
+  /* ═══════════════════════ Tab 8: History ═══════════════════════ */
+  // Every fee change, newest first: who did it, when, what changed. School admin only (the server checks too).
+
+  var HIST = { items: [], loaded: false, truncated: false, student: null };
+  FR.history = HIST;
+  var AREA = {
+    receipt: ['Receipt cancelled', 'h-red'], waiver: ['Waiver', 'h-amber'], feeSetup: ['Fee setup', 'h-indigo'],
+    feeHead: ['Fee head', 'h-indigo'], concession: ['Concession', 'h-amber'], otherDue: ['Other due', 'h-teal'],
+    notice: ['Fee notice', 'h-teal'], transport: ['Transport', 'h-orange'], security: ['Security code', 'h-grey'],
+  };
+  function ymdIST(ms) { return new Date(ms + 330 * 60000).toISOString().slice(0, 10); }
+
+  window.frOpenHistory = function () {
+    var f = document.getElementById('hist-from'), t = document.getElementById('hist-to');
+    if (!f.value) f.value = ymdIST(Date.now() - 30 * 86400000);
+    if (!t.value) t.value = ymdIST(Date.now());
+    if (!HIST.loaded) window.frLoadHistory();
+  };
+
+  window.frLoadHistory = function () {
+    var from = document.getElementById('hist-from').value;
+    var to = document.getElementById('hist-to').value;
+    var area = document.getElementById('hist-area').value || 'all';
+    if (!from || !to) { toast('Select From and To dates', 'error'); return; }
+    if (from > to) { toast('"From" date is after "To" date', 'error'); return; }
+    var q = '?from=' + from + '&to=' + to + '&area=' + encodeURIComponent(area) + (HIST.student ? '&studentId=' + encodeURIComponent(HIST.student.id) : '');
+    var btn = document.getElementById('hist-get-btn');
+    setLoading(btn, true);
+    return req('GET', API_FC + '/activity' + q).then(function (res) {
+      HIST.items = (res.data && res.data.items) || [];
+      HIST.truncated = !!(res.data && res.data.truncated);
+      HIST.loaded = true;
+      window.frHistFilter();
+    }).catch(function (e) { toast(e.message, 'error'); })
+      .finally(function () { setLoading(btn, false); btn.innerHTML = '&#128338; Show'; });
+  };
+
+  function histVisible() {
+    var s = (document.getElementById('hist-search').value || '').trim().toLowerCase();
+    if (!s) return HIST.items;
+    return HIST.items.filter(function (it) {
+      return [it.summary, it.studentName, it.className, it.receiptNo, it.reason, it.by && it.by.name].concat(it.changes || [])
+        .join(' ').toLowerCase().indexOf(s) > -1;
+    });
+  }
+
+  function histRowHtml(it) {
+    var a = AREA[it.area] || [it.area, 'h-grey'];
+    var who = it.studentName ? esc(it.studentName) + (it.className ? ' &middot; Class ' + esc(it.className) : '') : (it.className ? 'Class ' + esc(it.className) : '');
+    return '<div class="fr-hrow2">' +
+      '<div class="fr-hw">' + esc(fmtDateTime(it.at)) + '<div class="fr-muted">' + esc(it.by ? it.by.name : '') + (it.by && it.by.kind === 'staff' ? ' (staff)' : '') + '</div></div>' +
+      '<div class="fr-hwhat"><span class="fr-htag ' + a[1] + '">' + esc(a[0]) + '</span> <b>' + esc(it.summary) + '</b>' +
+        (who ? '<div class="fr-muted">' + who + '</div>' : '') +
+        ((it.changes || []).length ? '<ul class="fr-hch">' + it.changes.map(function (c) { return '<li>' + esc(c) + '</li>'; }).join('') + '</ul>' : '') +
+        (it.reason ? '<div class="fr-hwhy">Reason: ' + esc(it.reason) + '</div>' : '') +
+      '</div>' +
+      '<div class="fr-hamt2">' + (it.amount != null ? rs(it.amount) : '') +
+        (it.receiptId ? '<div><a href="javascript:void(0)" onclick="frPrintReceipt(\'' + it.receiptId + '\')">&#128424; View</a></div>' : '') + '</div>' +
+    '</div>';
+  }
+
+  window.frHistFilter = function () {
+    var box = document.getElementById('hist-results');
+    if (!box || !HIST.loaded) return;
+    var vis = histVisible();
+    box.innerHTML = '<div class="fm-card">' +
+      '<div class="rpt-action-bar"><div class="rpt-total-strip">' + vis.length + ' change' + (vis.length === 1 ? '' : 's') +
+      (HIST.truncated ? ' &middot; only the latest 3,000 are shown, choose fewer days' : '') + '</div>' +
+      '<div style="display:flex;gap:10px"><button class="btn-secondary" onclick="frExportHistory()">&#128196; Export Excel</button></div></div>' +
+      (vis.length ? '<div class="fr-hist-list">' + vis.map(histRowHtml).join('') + '</div>'
+        : '<div class="fm-empty"><div class="ei">&#128338;</div>No changes in these dates.</div>') +
+      '</div>';
+  };
+
+  // one student's changes (link at the bottom of their fee account)
+  window.frStudentHistory = function (sid) {
+    var stu = stuById(sid);
+    HIST.student = { id: sid, name: stu ? stu.name : 'this student' };
+    var bar = document.getElementById('hist-student');
+    bar.innerHTML = 'Showing only <b>' + esc(HIST.student.name) + '</b> <a href="javascript:void(0)" onclick="frHistAllStudents()">&#10005; show everyone</a>';
+    bar.style.display = 'block';
+    document.getElementById('hist-from').value = ymdIST(Date.now() - 366 * 86400000);
+    document.getElementById('hist-to').value = ymdIST(Date.now());
+    HIST.loaded = true;   // switchTab must not load the unfiltered list first
+    switchTab(8);
+    return window.frLoadHistory();
+  };
+  window.frHistAllStudents = function () {
+    HIST.student = null;
+    var bar = document.getElementById('hist-student');
+    bar.style.display = 'none'; bar.innerHTML = '';
+    return window.frLoadHistory();
+  };
+
+  window.frExportHistory = function () {
+    var vis = histVisible();
+    if (!vis.length) { toast('Nothing to export', 'error'); return; }
+    if (typeof ExcelJS === 'undefined') { toast('Excel library not loaded', 'error'); return; }
+    var wb = new ExcelJS.Workbook();
+    var ws = wb.addWorksheet('History');
+    ws.columns = [
+      { header: '#', key: 'n', width: 5 }, { header: 'When', key: 'at', width: 22 }, { header: 'Who', key: 'by', width: 20 },
+      { header: 'Type', key: 'type', width: 17 }, { header: 'What', key: 'what', width: 55 }, { header: 'Student', key: 'stu', width: 22 },
+      { header: 'Class', key: 'cls', width: 10 }, { header: 'Amount', key: 'amt', width: 11 }, { header: 'Details', key: 'det', width: 60 },
+      { header: 'Reason', key: 'why', width: 30 },
+    ];
+    vis.forEach(function (it, i) {
+      ws.addRow({ n: i + 1, at: fmtDateTime(it.at), by: (it.by ? it.by.name : '') + (it.by && it.by.kind === 'staff' ? ' (staff)' : ''),
+        type: (AREA[it.area] || [it.area])[0], what: it.summary, stu: it.studentName || '', cls: it.className || '',
+        amt: it.amount == null ? '' : it.amount, det: (it.changes || []).join('\n'), why: it.reason || '' });
+    });
+    ws.getRow(1).font = { bold: true };
+    return wb.xlsx.writeBuffer().then(function (buf) {
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      a.download = 'History_' + document.getElementById('hist-from').value + '_to_' + document.getElementById('hist-to').value + '.xlsx';
+      document.body.appendChild(a); a.click(); a.remove();
+    });
+  };
+
+  /* ═══════════════════════ find a receipt by number ═══════════════════════ */
+  // A parent shows a receipt months later: type its number and see it, also when it was cancelled.
+
+  function injectReceiptFinder() {
+    var filters = document.querySelector('#tab4 .status-filters');
+    if (!filters || document.getElementById('fr-find-no')) return;
+    var g = document.createElement('div');
+    g.className = 'fm-form-group fr-find';
+    g.innerHTML = '<label class="fm-label">Find receipt</label><div class="fr-find-row">' +
+      '<input type="text" id="fr-find-no" class="fm-input" maxlength="40" placeholder="Receipt no. e.g. 4 or RCPT/2026-27/000004" onkeydown="if(event.key===\'Enter\')frFindReceipt()">' +
+      '<button type="button" class="btn-secondary" id="fr-find-btn" onclick="frFindReceipt()">Find</button></div>';
+    filters.appendChild(g);
+    var box = document.createElement('div');
+    box.id = 'fr-find-results';
+    box.style.display = 'none';
+    filters.parentNode.insertBefore(box, filters.nextSibling);
+  }
+
+  function foundRowHtml(r) {
+    var s = r.snapshot || {};
+    var cx = r.status === 'cancelled';
+    return '<div class="fr-found' + (cx ? ' fr-found-cx' : '') + '">' +
+      '<div class="fr-found-main"><span class="fr-chip ' + (cx ? 'fr-c-due">Cancelled' : 'fr-c-paid">Valid') + '</span> ' +
+      '<b>' + esc(r.receiptNo) + '</b> &middot; ' + esc(s.studentName || '') + (s.className ? ' (Class ' + esc(s.className) + ')' : '') +
+      '<div class="fr-muted">' + (r.type === 'transport' ? 'Transport' : 'Regular') + ' &middot; ' + esc(monthsText(r)) + ' &middot; ' + esc(fmtDateTime(r.receivedAt)) +
+      ' &middot; ' + esc(modeLabel(r.mode)) + ' &middot; session ' + esc(r.session) + '</div>' +
+      (cx ? '<div class="fr-found-why">Cancelled ' + esc(fmtDateTime(r.cancelledAt)) + (r.cancelledBy ? ' by <b>' + esc(r.cancelledBy.name) + '</b>' : '') +
+        ' &middot; Reason: ' + esc(r.cancelReason || '-') + '</div>' : '') + '</div>' +
+      '<div class="fr-found-amt">' + (cx ? '<s>' + rs(r.totals.paid) + '</s>' : rs(r.totals.paid)) + '</div>' +
+      '<button type="button" class="btn-secondary" onclick="frPrintReceipt(\'' + r._id + '\')">&#128424; View</button>' +
+    '</div>';
+  }
+
+  window.frFindReceipt = function () {
+    var inp = document.getElementById('fr-find-no');
+    var box = document.getElementById('fr-find-results');
+    var v = (inp.value || '').trim();
+    if (!v) { toast('Type a receipt number', 'error'); inp.focus(); return; }
+    var btn = document.getElementById('fr-find-btn');
+    setLoading(btn, true);
+    return req('GET', API_FC + '/receipts?receiptNo=' + encodeURIComponent(v) + '&includeCancelled=1').then(function (res) {
+      var list = (res.data && res.data.receipts) || [];
+      box.innerHTML = '<div class="fr-find-head"><span>' + (list.length
+        ? list.length + ' receipt' + (list.length === 1 ? '' : 's') + ' found'
+        : 'No receipt found with number "' + esc(v) + '"') + '</span><a href="javascript:void(0)" onclick="frFindClose()" title="Close">&#10005;</a></div>' +
+        list.map(foundRowHtml).join('');
+      box.style.display = 'block';
+    }).catch(function (e) { toast(e.message, 'error'); })
+      .finally(function () { setLoading(btn, false); btn.innerHTML = 'Find'; });
+  };
+  window.frFindClose = function () { var b = document.getElementById('fr-find-results'); if (b) b.style.display = 'none'; };
+
   /* ═══════════════════════ page text + styles ═══════════════════════ */
 
   function patchTexts() {
@@ -1389,7 +1606,7 @@
     var leg = document.querySelector('#tab4 .fm-card > div[style*="flex-wrap:wrap;gap:10px"]');
     if (leg) leg.style.display = 'none';
     var t6 = document.querySelector('#tab6 .fm-card-sub');
-    if (t6) t6.textContent = 'Get Dues: students with unpaid months in the selected range. Fee Chart: every student of the class month by month (\u2713 paid), to view, print or download. Each month keeps its own balance (no carry-forward).';
+    if (t6) t6.textContent = 'Dues Report: students with unpaid months in the selected range. Fee Chart: every student of the class month by month (\u2713 paid), to view, print or download. Nothing loads until you press one of these two buttons.';
   }
 
   var css = '' +
@@ -1434,6 +1651,27 @@
     '.fr-dlg{background:#fff;border-radius:16px;max-width:400px;width:100%;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.3)}.fr-dlg-t{font-weight:900;font-size:16px;margin-bottom:6px}' +
     '.fr-dlg-s{font-size:12.5px;color:var(--text3);margin-bottom:12px;line-height:1.5}.fr-dlg-b{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}' +
     '.fr-chart-btn{background:linear-gradient(135deg,#4f46e5,#7c3aed)!important;color:#fff!important}' +
+    '.fr-cx{margin-top:14px;border:1.5px dashed #fca5a5;border-radius:12px;padding:10px 12px;background:#fffafa}' +
+    '.fr-cx-title{font-size:13px;font-weight:900;color:#b91c1c;margin-bottom:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}' +
+    '.fr-cx-n{background:#fee2e2;color:#b91c1c;border-radius:999px;padding:1px 8px;font-size:11px}' +
+    '.fr-cx-row{display:grid;grid-template-columns:1.4fr .5fr 1.6fr;gap:10px;align-items:start;padding:7px 0;border-top:1px solid #fee2e2;font-size:12px}' +
+    '.fr-cx-no a{font-weight:800;color:#991b1b;text-decoration:none}.fr-cx-amt{font-family:monospace;font-weight:800;color:#94a3b8;text-align:right}' +
+    '.fr-cx-why{color:#7f1d1d;font-size:11.5px}' +
+    '.fr-hlink{margin-top:10px;font-size:12px;font-weight:700}.fr-hlink a{color:#4f46e5;text-decoration:none}' +
+    '#hist-student{margin-top:10px;font-size:12.5px;color:#3730a3;background:#eef2ff;border-radius:8px;padding:6px 10px}#hist-student a{margin-left:8px;color:#64748b;text-decoration:none}' +
+    '.fr-hrow2{display:grid;grid-template-columns:150px 1fr 110px;gap:12px;padding:9px 4px;border-top:1px solid #eef2f7;font-size:12.5px;align-items:start}' +
+    '.fr-hw{font-weight:700;color:#334155}.fr-hwhat b{color:#0f172a}.fr-hch{margin:4px 0 0 18px;padding:0;color:#475569;font-size:12px}.fr-hch li{margin:1px 0}' +
+    '.fr-hwhy{margin-top:3px;color:#991b1b;font-size:12px}.fr-hamt2{text-align:right;font-family:monospace;font-weight:800}.fr-hamt2 a{font-family:inherit;font-size:11.5px;color:#4f46e5;text-decoration:none}' +
+    '.fr-htag{display:inline-block;border-radius:999px;padding:1px 8px;font-size:10.5px;font-weight:800;margin-right:4px}' +
+    '.h-red{background:#fee2e2;color:#b91c1c}.h-amber{background:#fef3c7;color:#92400e}.h-indigo{background:#e0e7ff;color:#3730a3}' +
+    '.h-teal{background:#ccfbf1;color:#0f766e}.h-orange{background:#ffedd5;color:#c2410c}.h-grey{background:#f1f5f9;color:#475569}' +
+    '@media (max-width:700px){.fr-hrow2{grid-template-columns:1fr}.fr-hamt2{text-align:left}}' +
+    '.fr-find{flex:1.3}.fr-find-row{display:flex;gap:6px}.fr-find-row .fm-input{flex:1;min-width:0}' +
+    '#fr-find-results{margin-top:10px;border:1.5px solid #c7d2fe;border-radius:12px;padding:8px 12px;background:#f8faff}' +
+    '.fr-find-head{display:flex;justify-content:space-between;font-size:12px;font-weight:800;color:#3730a3;margin-bottom:4px}.fr-find-head a{text-decoration:none;color:#64748b}' +
+    '.fr-found{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid #e0e7ff;font-size:12px}.fr-found-main{flex:1;min-width:0}' +
+    '.fr-found-amt{font-family:monospace;font-weight:800}.fr-found-cx .fr-found-amt{color:#94a3b8}.fr-found-why{color:#991b1b;font-size:11.5px;margin-top:2px}' +
+    '@media (max-width:700px){.fr-cx-row{grid-template-columns:1fr}.fr-cx-amt{text-align:left}}' +
     '.fr-ch-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin:4px 0 8px}' +
     '.fr-ch-asof{font-size:12.5px;font-weight:800;color:var(--text2)}' +
     '.fr-ch-legend{font-size:11px;color:var(--text3);margin-bottom:10px;line-height:1.5}' +
@@ -1560,6 +1798,7 @@
       if (mode !== 'receipts') return;
       patchTexts();
       injectChartUi();
+      injectReceiptFinder();
       loadAttention();
     });
   }
