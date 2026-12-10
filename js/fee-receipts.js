@@ -161,7 +161,9 @@
       else eligible.forEach(function (m) { out.lateMap[m.monthIndex] = late; });
     }
 
-    // waiver month: the chosen one -> the last ticked month -> the last Previous Due month
+    // waiver month: the chosen one -> the last ticked month -> the last Previous Due month.
+    // More than that month's balance goes on the other months of this receipt, latest first,
+    // so one waiver can clear several months (same rule as the server's planDesk)
     var wv = S.waiver;
     if (isNaN(wv)) out.errors.push('Waiver must be a whole number of rupees');
     else if (wv > 0 && onReceipt.length) {
@@ -178,12 +180,24 @@
     var lines = onReceipt.map(function (x) {
       var l = lineOf(x.m, x.kind);
       l.lateFee = out.lateMap[x.m.monthIndex] || 0;
-      var before = x.m.balance + l.lateFee;
-      l.waiver = (x.m.monthIndex === out.waiverMonth) ? wv : 0;
-      if (l.waiver > before) out.errors.push('Waiver ' + rs(l.waiver) + ' is more than ' + x.m.monthName + '\'s balance ' + rs(before));
-      l.dueNow = before - l.waiver;
+      l.dueNow = x.m.balance + l.lateFee;
       return l;
     });
+    if (wv > 0 && out.waiverMonth != null) {
+      var room = lines.reduce(function (s, l) { return s + l.dueNow; }, 0);
+      if (wv > room) out.errors.push('Waiver ' + rs(wv) + ' is more than everything on this receipt ' + rs(room));
+      else {
+        var leftW = wv;
+        lines.filter(function (l) { return l.monthIndex === out.waiverMonth; })
+          .concat(lines.filter(function (l) { return l.monthIndex !== out.waiverMonth; }).sort(function (a, b) { return b.m.order - a.m.order; }))
+          .forEach(function (l) {
+            if (leftW <= 0) return;
+            l.waiver = Math.min(leftW, l.dueNow);
+            l.dueNow -= l.waiver;
+            leftW -= l.waiver;
+          });
+      }
+    }
 
     var toBePaid = lines.reduce(function (s, l) { return s + Math.max(0, l.dueNow); }, 0);
     var amount = S.touched ? wholeRupees(S.amountStr) : toBePaid;
@@ -548,12 +562,15 @@
       '<div><span>Late Fee</span><b>+ ' + rs(T.lateFee) + '</b></div>' +
       '<div class="fr-tbp"><span>To Be Paid</span><b>' + rs(T.toBePaid) + '</b></div>';
 
-    // waiver month picker
+    // waiver month picker (+ the other months a big waiver also covers)
     var wEl = document.getElementById(p + '-wmonth');
+    var alsoOn = c.lines.filter(function (l) { return l.waiver > 0 && l.monthIndex !== c.waiverMonth; })
+      .sort(function (a, b) { return b.m.order - a.m.order; }).map(function (l) { return l.m.monthName; });
+    var also = alsoOn.length ? ' <span class="fr-muted">and ' + esc(alsoOn.join(', ')) + '</span>' : '';
     if (S.waiver > 0 && c.lines.length > 1) {
       wEl.innerHTML = 'Waiver on <select onchange="frWaiverMonth(\'' + sid + '\',\'' + type + '\',this.value)">' +
         c.lines.map(function (l) { return '<option value="' + l.monthIndex + '"' + (l.monthIndex === c.waiverMonth ? ' selected' : '') + '>' + esc(l.m.monthName) + (l.kind === 'carried' ? ' (previous due)' : '') + '</option>'; }).join('') +
-        '</select>';
+        '</select>' + also;
     } else if (S.waiver > 0 && c.waiverMonth != null) {
       wEl.innerHTML = 'Waiver on ' + esc(MONTHS[c.waiverMonth]);
     } else wEl.innerHTML = '';
@@ -750,8 +767,7 @@
     tot += '<tr class="g"><td>To Be Paid</td><td>' + inr(T.toBePaid) + '</td></tr>';
     tot += '<tr class="p"><td>Amount Paid</td><td>' + inr(T.paid) + '</td></tr>';
     if (T.balanceAfter > 0) tot += '<tr><td>Balance</td><td>' + inr(T.balanceAfter) + '</td></tr>';
-    // No red "balance" bar: the big dues line below already says what is still due
-    var banner = T.balanceAfter > 0 ? '' : '<div class="bal-ok">&#10003; Selected months fully paid</div>';
+    // No red or green bars: the big dues line below says what is still due (CEO)
     var imported = '';
     if (r.source === 'import') {
       var parts = (r.legacy && r.legacy.parts) || [];
@@ -771,8 +787,19 @@
       : '';
     var duesLine = function (extra) {
       if (!r.account) return '';
-      var amt = r.account.dueTillNowAfter;
-      return '<div class="acct ' + (amt > 0 ? 'due' : 'clear') + '">Total ' + (isT ? 'transport ' : '') + 'dues till ' + esc(istMonthYear(r.receivedAt)) + ': <b>' + inr(amt) + '</b></div>' + (extra || '');
+      var A = r.account;
+      var amt = A.dueTillNowAfter;
+      var when = esc(istMonthYear(r.receivedAt));
+      // School fee + Transport = Total, so a parent never reads one fee's line as everything owed (CEO).
+      // Receipts made before this keep their single line.
+      if (A.otherType && A.otherDueTillNow != null) {
+        var school = isT ? A.otherDueTillNow : amt;
+        var trn = isT ? amt : A.otherDueTillNow;
+        var total = school + trn;
+        return '<div class="acct ' + (total > 0 ? 'due' : 'clear') + '">Total dues till ' + when + ': <b>' + inr(total) + '</b>' +
+          '<div class="acct-split">School fee ' + inr(school) + ' + Transport ' + inr(trn) + ' = ' + inr(total) + '</div></div>' + (extra || '');
+      }
+      return '<div class="acct ' + (amt > 0 ? 'due' : 'clear') + '">Total ' + (isT ? 'transport ' : '') + 'dues till ' + when + ': <b>' + inr(amt) + '</b></div>' + (extra || '');
     };
     var acct = duesLine();
     if (r.layout === 'carry') {
@@ -820,19 +847,7 @@
         '<tr class="g"><td>To Be Paid</td><td>' + inr(T.toBePaid) + '</td></tr>' +
         '<tr class="p"><td>Amount Paid</td><td>' + inr(T.paid) + '</td></tr>' +
         (T.balanceAfter < 0 ? '<tr><td>Advance</td><td>' + inr(-T.balanceAfter) + '</td></tr>' : '<tr><td>Balance</td><td>' + inr(T.balanceAfter) + '</td></tr>');
-      // Plain words for the parent: what was paid ahead and for which month
-      var byDate = function (a, b) { return ((a.year || 0) * 12 + a.monthIndex) - ((b.year || 0) * 12 + b.monthIndex); };
-      var ahead = lines.filter(function (l) { return l.kind === 'advance'; })
-        .map(function (l) { return { monthIndex: l.monthIndex, monthName: l.monthName, year: l.year, amount: l.paid }; }).sort(byDate);
-      var whichMonths = function (arr, total) {   // '' when the months do not add up (then only the amount is shown)
-        if (!arr.length || arr.reduce(function (s, x) { return s + x.amount; }, 0) !== total) return '';
-        return arr.length === 1 ? ' for ' + mLabel(arr[0]) : ' (' + arr.map(function (x) { return mLabel(x) + ' ' + inr(x.amount); }).join(', ') + ')';
-      };
-      // No red "balance" bar: the big dues line below already says what is still due
-      banner = T.balanceAfter > 0 ? ''
-        : T.balanceAfter < 0
-          ? '<div class="bal-ok">&#10003; ' + inr(-T.balanceAfter) + ' paid in advance' + whichMonths(ahead, -T.balanceAfter) + '</div>'
-          : '<div class="bal-ok">&#10003; No balance due on this receipt</div>';
+      // No red or green bars (the Advance rows above already name the months paid ahead)
       var notDue = r.account && r.account.notDueYetAfter > 0
         ? '<div class="acct-sub">' + inr(r.account.notDueYetAfter) + ' (' + esc((r.account.notDueYetMonths || []).join(', ') || 'upcoming months') + ') is due later</div>'
         : '';
@@ -853,9 +868,9 @@
       '.cat{font-size:9px;color:#64748b;font-weight:600}.sub{font-size:9.5px;color:#64748b;margin-top:1px}' +
       'table.tot{margin:4px 14px 6px auto;width:62%;border-collapse:collapse}table.tot td{font-size:10.5px;padding:1px 6px;color:#64748b}table.tot td+td{text-align:right;font-family:monospace;font-weight:800;color:#1e293b}' +
       'table.tot tr.g td{border-top:1.5px solid #0f172a;color:#0f172a;font-weight:900;font-size:12px}table.tot tr.p td{color:#4f46e5;font-weight:900;font-size:12.5px}' +
-      '.bal-due{text-align:center;font-size:11.5px;font-weight:900;color:#fff;background:#dc2626;padding:4px}.bal-ok{text-align:center;font-size:11px;font-weight:800;color:#065f46;background:#d1fae5;padding:4px}' +
       '.acct{margin:6px 14px 4px;padding:7px 10px;border:1.5px solid #cbd5e1;border-radius:7px;text-align:center;font-size:13px;font-weight:800;color:#0f172a}' +
       '.acct b{font-size:16px;font-family:monospace;margin-left:2px}.acct.due{border-color:#fca5a5;background:#fef2f2;color:#991b1b}.acct.clear{border-color:#a7f3d0;background:#ecfdf5;color:#065f46}' +
+      '.acct-split{font-size:11.5px;font-weight:700;margin-top:3px;opacity:.9}' +
       '.acct-sub{text-align:center;font-size:9.5px;color:#64748b;margin:-1px 14px 5px}.words{padding:4px 14px;background:#f8fafc;border-top:1px solid #eef2f7;font-size:9.5px;color:#64748b}.words b{color:#0f172a}' +
       '.rm{padding:3px 14px;font-size:9.5px;color:#64748b}.foot{display:flex;justify-content:space-between;align-items:flex-end;padding:10px 14px}.rec{font-size:10px;font-weight:800;color:#059669}' +
       '.sig{text-align:center}.sl{width:110px;border-top:1px solid #cbd5e1;margin-bottom:3px}.sg{font-size:8.5px;color:#94a3b8;font-weight:700}' +
@@ -873,7 +888,7 @@
       '<div class="parts">' + chip('Student', s.studentName) + chip('Class', s.className) + chip('Roll', s.rollNo) + chip('Adm', s.admissionNo) +
       chip('Father', s.fatherName) + chip('Route', s.routeName) + chip('Mode', modeLabel(r.mode)) + '</div>' +
       '<div style="padding:0 8px"><table class="fee"><thead><tr><th class="c-sn">#</th><th>Particulars</th><th class="c-amt">Due</th><th class="c-amt">Paid</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
-      '<table class="tot">' + tot + '</table>' + banner + acct +
+      '<table class="tot">' + tot + '</table>' + acct +
       imported + gw +
       '<div class="words">In words: <b>' + esc(s.amountInWords || '') + ' Only</b></div>' +
       (r.remark ? '<div class="rm"><b>Remark:</b> ' + esc(r.remark) + '</div>' : '') +
