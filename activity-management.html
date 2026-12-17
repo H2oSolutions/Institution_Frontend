@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Activity Management</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --brand:#7c3aed;--brand2:#4f46e5;--brand-grad:linear-gradient(135deg,#4f46e5 0%,#7c3aed 100%);
+  --gold:#b45309;--gold-soft:#fffbeb;--gold-line:#fde68a;
+  --bg:#f1f5f9;--surface:#fff;--surface2:#f8fafc;--border:#e2e8f0;--border2:#cbd5e1;
+  --text:#0f172a;--text2:#475569;--text3:#64748b;--red:#dc2626;--green:#059669;
+  --shadow:0 6px 24px -4px rgba(15,23,42,.08),0 2px 6px -1px rgba(15,23,42,.05);
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Plus Jakarta Sans',system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+[hidden]{display:none!important}
+.hdr{position:sticky;top:0;z-index:50;background:var(--brand-grad);color:#fff;padding:14px 24px;display:flex;align-items:center;justify-content:space-between;gap:12px;box-shadow:0 8px 24px -8px rgba(79,70,229,.5)}
+.hdr h1{font-size:20px;font-weight:800}
+.hdr .back{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:10px;padding:7px 14px;font-weight:700;cursor:pointer}
+.hdr .pill{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.3);border-radius:999px;padding:6px 14px;font-size:13px;font-weight:700}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.wrap{max-width:1100px;margin:0 auto;padding:20px 16px 80px}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.tab{background:#fff;border:1px solid var(--border);border-radius:12px;padding:10px 16px;font-weight:700;color:var(--text2);cursor:pointer;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.tab.on{background:var(--brand-grad);color:#fff;border-color:transparent}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:20px;margin-bottom:16px;box-shadow:var(--shadow)}
+.card h2{font-size:16px;font-weight:800;margin-bottom:4px}
+.sub{color:var(--text2);font-size:13.5px;line-height:1.55;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+label{display:block;font-size:12px;font-weight:800;color:var(--text3);text-transform:uppercase;letter-spacing:.04em;margin-bottom:5px}
+input,select,textarea{width:100%;border:1.5px solid var(--border2);border-radius:10px;padding:9px 11px;background:#fff;font-size:14px}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px rgba(124,58,237,.12)}
+.btn{background:var(--brand-grad);color:#fff;border:none;border-radius:10px;padding:10px 18px;font-weight:800;cursor:pointer;box-shadow:0 4px 14px -4px rgba(79,70,229,.5)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.sec{background:#fff;color:var(--text);border:1.5px solid var(--border2);box-shadow:none}
+.btn.sm{padding:6px 12px;font-size:13px}
+.btn.red{background:#fff;color:var(--red);border:1.5px solid #fecaca;box-shadow:none}
+.picks{border:1.5px solid var(--border);border-radius:12px;max-height:280px;overflow:auto;background:var(--surface2)}
+.pick{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--border);cursor:pointer;font-size:14px}
+.pick:last-child{border-bottom:none}
+.pick input{width:auto}
+.pick .m{color:var(--text3);font-size:12px}
+.tbl{width:100%;border-collapse:collapse;font-size:13.5px}
+.tbl th{text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--text3);padding:9px 10px;border-bottom:1px solid var(--border);background:var(--surface2)}
+.tbl td{padding:9px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.tbl-wrap{border:1px solid var(--border);border-radius:12px;overflow:auto}
+.tag{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:800}
+.t-prize{background:#fef3c7;color:#92400e}.t-merit{background:#ede9fe;color:#5b21b6}.t-participation{background:#dcfce7;color:#166534}
+.t-tc{background:#dbeafe;color:#1e40af}.t-cc{background:#fce7f3;color:#9d174d}.t-x{background:#fee2e2;color:#991b1b}
+.muted{color:var(--text3);font-size:12.5px}
+.empty{padding:26px;text-align:center;color:var(--text3)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#0f172a;color:#fff;padding:11px 18px;border-radius:12px;font-weight:700;z-index:9999;box-shadow:0 10px 30px rgba(0,0,0,.25);max-width:92vw}
+.toast.err{background:#b91c1c}
+.modal-bg{position:fixed;inset:0;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;z-index:9000;padding:16px}
+.modal{background:#fff;border-radius:16px;padding:22px;max-width:420px;width:100%}
+.modal h3{font-size:17px;font-weight:800;margin-bottom:8px}
+
+/* ───────── printing ───────── */
+#print-area{display:none}
+@media print{
+  body{background:#fff}
+  body>*:not(#print-area){display:none!important}
+  #print-area{display:block}
+  .pg{page-break-after:always;break-after:page}
+  .pg:last-child{page-break-after:auto;break-after:auto}
+}
+.pg{background:#fff;color:#111;position:relative;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+/* certificate (A4 landscape) */
+.cert{width:297mm;height:209mm;padding:10mm}
+.cert .fr{height:100%;border:3px solid #7c5c12;padding:4mm;position:relative}
+.cert .in{height:100%;border:1.5px solid #c9a227;padding:10mm 16mm;display:flex;flex-direction:column;align-items:center;text-align:center;
+  background:radial-gradient(ellipse at center,#fffdf5 0%,#fff8e1 100%)}
+.cert .corner{position:absolute;width:16mm;height:16mm;border:3px solid #c9a227}
+.cert .c1{top:2mm;left:2mm;border-right:none;border-bottom:none}.cert .c2{top:2mm;right:2mm;border-left:none;border-bottom:none}
+.cert .c3{bottom:2mm;left:2mm;border-right:none;border-top:none}.cert .c4{bottom:2mm;right:2mm;border-left:none;border-top:none}
+.cert .logo{height:20mm;margin-bottom:2mm;object-fit:contain}
+.cert .school{font-family:'Playfair Display',Georgia,serif;font-size:26pt;font-weight:800;color:#3b2a06;line-height:1.1}
+.cert .addr{font-size:10pt;color:#6b5a2e;margin-top:1mm}
+.cert .title{font-family:'Playfair Display',Georgia,serif;font-size:30pt;font-weight:700;color:#7c5c12;letter-spacing:.08em;margin:7mm 0 1mm}
+.cert .ribbon{font-size:10pt;letter-spacing:.3em;color:#8a6d1f;font-weight:700;text-transform:uppercase}
+.cert .intro{font-size:13pt;color:#444;margin-top:7mm}
+.cert .name{font-family:'Playfair Display',Georgia,serif;font-size:30pt;font-weight:700;color:#1e1b4b;border-bottom:1.5px solid #c9a227;padding:0 12mm 1mm;margin:3mm 0 2mm}
+.cert .meta{font-size:12pt;color:#333}
+.cert .body{font-size:14pt;color:#222;margin-top:5mm;line-height:1.6;max-width:220mm}
+.cert .body b{color:#1e1b4b}
+.cert .foot{margin-top:auto;width:100%;display:flex;justify-content:space-between;align-items:flex-end;font-size:10.5pt;color:#333}
+.cert .sig{width:55mm;text-align:center;border-top:1px solid #555;padding-top:1.5mm;font-weight:700}
+.cert .serial{font-size:9.5pt;color:#6b5a2e;text-align:center}
+/* TC / CC (A4 portrait) */
+.doc{width:210mm;min-height:296mm;padding:14mm 16mm}
+.doc .fr{border:2px solid #1e293b;padding:8mm 10mm;min-height:268mm;position:relative}
+.doc .head{display:flex;align-items:center;gap:6mm;border-bottom:2px solid #1e293b;padding-bottom:4mm}
+.doc .head img{height:22mm;width:22mm;object-fit:contain}
+.doc .head .s{flex:1;text-align:center}
+.doc .head .school{font-family:'Playfair Display',Georgia,serif;font-size:21pt;font-weight:800;color:#0f172a;line-height:1.1}
+.doc .head .addr{font-size:9.5pt;color:#334155;margin-top:1mm}
+.doc .dtitle{text-align:center;font-size:16pt;font-weight:800;letter-spacing:.14em;margin:6mm 0 4mm;text-decoration:underline;text-underline-offset:2mm}
+.doc .nos{display:flex;justify-content:space-between;font-size:10.5pt;margin-bottom:4mm}
+.doc table{width:100%;border-collapse:collapse;font-size:11pt}
+.doc td{padding:2.6mm 2mm;border-bottom:1px dotted #94a3b8;vertical-align:top}
+.doc td.n{width:9mm;color:#475569}
+.doc td.k{width:72mm;color:#334155}
+.doc td.v{font-weight:700}
+.doc .para{font-size:12.5pt;line-height:2;text-align:justify;margin-top:6mm}
+.doc .para b{border-bottom:1px solid #64748b}
+.doc .signs{position:absolute;left:10mm;right:10mm;bottom:10mm;display:flex;justify-content:space-between;font-size:10.5pt}
+.doc .signs div{width:48mm;text-align:center;border-top:1px solid #334155;padding-top:1.5mm;font-weight:700}
+.doc .date{margin-top:8mm;font-size:11pt}
+.wm{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;font-size:60pt;font-weight:900;color:rgba(220,38,38,.13);transform:rotate(-24deg);letter-spacing:.1em}
+/* ───────── designs (picked per certificate; classic = the base styles above) ───────── */
+.cert .seal,.doc .crest{display:none}
+/* certificate: modern */
+.cert.d-modern .fr{border:none;padding:0}
+.cert.d-modern .corner{display:none}
+.cert.d-modern .in{border:none;background:#fff;border-left:16mm solid #1e3a8a;box-shadow:inset 0 3mm 0 #3b82f6;padding:12mm 18mm}
+.cert.d-modern .school{font-family:'Plus Jakarta Sans',sans-serif;color:#1e3a8a;font-size:22pt}
+.cert.d-modern .addr{color:#475569}
+.cert.d-modern .title{font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;text-transform:uppercase;font-size:26pt;letter-spacing:.12em;color:#0f172a}
+.cert.d-modern .ribbon{color:#2563eb}
+.cert.d-modern .name{font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;color:#1e3a8a;border-bottom:2px solid #3b82f6}
+.cert.d-modern .body b{color:#1d4ed8}
+.cert.d-modern .serial{color:#475569}
+/* certificate: royal */
+.cert.d-royal .fr{border:7px double #7f1d1d;background:#fdf6ec}
+.cert.d-royal .corner{border-color:#7f1d1d;width:12mm;height:12mm}
+.cert.d-royal .in{border:2px solid #b45309;background:repeating-linear-gradient(45deg,#fffaf0 0 6mm,#fdf3e1 6mm 12mm)}
+.cert.d-royal .school{color:#7f1d1d}
+.cert.d-royal .title{font-style:italic;color:#7f1d1d;letter-spacing:.04em}
+.cert.d-royal .ribbon{background:#7f1d1d;color:#fde68a;padding:1mm 6mm;border-radius:1mm;letter-spacing:.25em}
+.cert.d-royal .name{color:#7f1d1d;border-bottom-color:#b45309}
+.cert.d-royal .body b{color:#7f1d1d}
+.cert.d-royal .seal{display:flex;position:absolute;left:50%;bottom:31mm;transform:translateX(-50%);width:22mm;height:22mm;border-radius:50%;
+  background:radial-gradient(circle,#fbbf24 0%,#d97706 70%,#92400e 100%);color:#7f1d1d;font-size:16pt;align-items:center;justify-content:center;box-shadow:0 0 0 1.5mm #fde68a,0 0 0 2.2mm #b45309}
+/* TC / CC: modern */
+.doc.d-modern .fr{border:none;padding:0}
+.doc.d-modern .head{background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;border-bottom:none;padding:6mm 8mm;border-radius:3mm}
+.doc.d-modern .head .school{color:#fff;font-family:'Plus Jakarta Sans',sans-serif;font-weight:800}
+.doc.d-modern .head .addr{color:#e0e7ff}
+.doc.d-modern .dtitle{text-decoration:none;color:#4f46e5;letter-spacing:.18em}
+.doc.d-modern table tr:nth-child(odd) td{background:#f5f3ff}
+.doc.d-modern td{border-bottom:none}
+.doc.d-modern .para b{border-bottom-color:#7c3aed}
+.doc.d-modern .signs{left:0;right:0}
+.doc.d-modern .signs div{border-top-color:#7c3aed}
+/* TC / CC: formal */
+.doc.d-formal .fr{border:5px double #111;font-family:Georgia,'Times New Roman',serif}
+.doc.d-formal .head{border-bottom:3px double #111}
+.doc.d-formal .head .school{font-size:23pt}
+.doc.d-formal .dtitle{font-family:Georgia,serif;text-decoration:none;border-top:1px solid #111;border-bottom:1px solid #111;display:table;margin:6mm auto 4mm;padding:1.5mm 8mm;letter-spacing:.2em}
+.doc.d-formal table,.doc.d-formal .para,.doc.d-formal .nos,.doc.d-formal .date{font-family:Georgia,serif}
+.doc.d-formal td{border-bottom:1px solid #d4d4d4}
+.doc.d-formal .crest{display:flex;position:absolute;inset:0;align-items:center;justify-content:center;font-family:'Playfair Display',Georgia,serif;font-size:150pt;font-weight:800;color:rgba(0,0,0,.045);pointer-events:none}
+/* design picker */
+.designs{display:flex;gap:12px;flex-wrap:wrap}
+.dz{border:2px solid var(--border);border-radius:12px;padding:8px;background:#fff;cursor:pointer;text-align:center;font-weight:800;font-size:13px;color:var(--text2)}
+.dz.on{border-color:var(--brand);box-shadow:0 0 0 3px rgba(124,58,237,.15);color:var(--brand)}
+.dz .mini{overflow:hidden;border-radius:6px;border:1px solid var(--border);margin-bottom:6px;position:relative;background:#fff}
+.dz .mini>div{transform-origin:0 0;pointer-events:none}
+@media(max-width:640px){.hdr{padding:11px 12px}.wrap{padding:12px 10px 80px}.card{padding:14px}}
+</style>
+</head>
+<body>
+<div class="hdr">
+  <div class="row">
+    <button type="button" class="back" onclick="window.location.href = localStorage.getItem('userType') === 'staff' ? 'staff-dashboard.html' : 'dashboard.html'">&larr; Back</button>
+    <h1>&#127942; Activity Management</h1>
+  </div>
+  <div class="pill" id="hdr-session">Session</div>
+</div>
+
+<div class="wrap">
+  <div class="tabs" id="tabs">
+    <button type="button" class="tab on" data-tab="prizes">&#127941; Prizes</button>
+    <button type="button" class="tab" data-tab="certs">&#128220; Certificates</button>
+    <button type="button" class="tab" data-tab="tc">&#127891; TC</button>
+    <button type="button" class="tab" data-tab="cc">&#11088; CC</button>
+    <button type="button" class="tab" data-tab="register">&#128218; Register</button>
+  </div>
+
+  <!-- PRIZES -->
+  <section id="tab-prizes">
+    <div class="card">
+      <h2>Add a prize / achievement</h2>
+      <div class="sub">Pick the class and the students, then the event. One event can be saved for many students at once.</div>
+      <div class="grid">
+        <div><label for="p-class">Class</label><select id="p-class"></select></div>
+        <div><label for="p-event">Event / activity</label><input id="p-event" placeholder="e.g. Sports Day - 100 m race"></div>
+        <div><label for="p-kind">Type</label><select id="p-kind"><option value="prize">Prize</option><option value="merit">Merit</option><option value="participation">Participation</option></select></div>
+        <div><label for="p-pos">Position</label><select id="p-pos"><option value="1st">1st</option><option value="2nd">2nd</option><option value="3rd">3rd</option><option value="Special">Special prize</option><option value="">—</option></select></div>
+        <div><label for="p-level">Level</label><select id="p-level"><option value="School">School</option><option value="Inter-school">Inter-school</option><option value="District">District</option><option value="State">State</option><option value="National">National</option><option value="">—</option></select></div>
+        <div><label for="p-date">Date</label><input type="date" id="p-date"></div>
+        <div style="grid-column:1/-1"><label for="p-note">Note (optional)</label><input id="p-note" placeholder="Anything to remember"></div>
+      </div>
+      <div style="margin-top:12px"><label>Students</label><div class="picks" id="p-students"><div class="empty">Choose a class</div></div></div>
+      <div class="row" style="margin-top:12px"><button type="button" class="btn" id="p-save">Save</button><span class="muted" id="p-count"></span></div>
+    </div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <h2 id="p-list-title">Prizes &amp; achievements</h2>
+        <div class="row"><span class="muted">Certificate design</span><select id="p-design" style="width:auto"><option value="classic">Classic gold</option><option value="modern">Modern blue</option><option value="royal">Royal maroon</option></select>
+        <select id="p-filter" style="width:auto;min-width:160px"></select></div>
+      </div>
+      <div id="p-list"><div class="empty">Loading…</div></div>
+    </div>
+  </section>
+
+  <!-- CERTIFICATES -->
+  <section id="tab-certs" hidden>
+    <div class="card">
+      <h2>Print certificates</h2>
+      <div class="sub">For an event: pick the students and print one certificate each (each gets its own number). For a saved prize, use <b>Certificate</b> in the Prizes list.</div>
+      <div class="grid">
+        <div><label for="c-type">Certificate</label><select id="c-type"><option value="merit">Certificate of Merit</option><option value="prize">Certificate of Achievement (prize)</option><option value="participation">Certificate of Participation</option></select></div>
+        <div><label for="c-class">Class</label><select id="c-class"></select></div>
+        <div><label for="c-event">Event / activity</label><input id="c-event" placeholder="e.g. Annual Day 2026"></div>
+        <div id="c-pos-wrap"><label for="c-pos">Position</label><select id="c-pos"><option value="1st">1st</option><option value="2nd">2nd</option><option value="3rd">3rd</option><option value="Special">Special prize</option><option value="">—</option></select></div>
+        <div><label for="c-level">Level</label><select id="c-level"><option value="School">School</option><option value="Inter-school">Inter-school</option><option value="District">District</option><option value="State">State</option><option value="National">National</option><option value="">—</option></select></div>
+        <div><label for="c-date">Date of the event</label><input type="date" id="c-date"></div>
+        <div style="grid-column:1/-1"><label for="c-text">Extra line (optional)</label><input id="c-text" placeholder="e.g. for outstanding dedication and teamwork"></div>
+      </div>
+      <div style="margin-top:12px"><label>Students</label><div class="picks" id="c-students"><div class="empty">Choose a class</div></div></div>
+      <div style="margin-top:14px"><label>Design</label><div class="designs" id="d-cert"></div></div>
+      <div class="row" style="margin-top:12px"><button type="button" class="btn" id="c-go">Issue &amp; print</button><span class="muted" id="c-count"></span></div>
+    </div>
+  </section>
+
+  <!-- TC -->
+  <section id="tab-tc" hidden>
+    <div class="card">
+      <h2>Transfer Certificate (TC)</h2>
+      <div class="sub">Choose the student: the details fill in by themselves; correct anything before printing. Issuing a TC does <b>not</b> make the student inactive &mdash; do that in Part 1 when they leave.</div>
+      <div class="grid">
+        <div><label for="t-class">Class</label><select id="t-class"></select></div>
+        <div><label for="t-student">Student</label><select id="t-student"><option value="">Choose a class first</option></select></div>
+        <div style="align-self:end"><label class="row" style="text-transform:none;letter-spacing:0;font-size:13px;color:var(--text2)"><input type="checkbox" id="t-inactive" style="width:auto"> Show students who already left</label></div>
+      </div>
+      <div id="t-form" hidden style="margin-top:14px">
+        <div class="grid">
+          <div><label for="t-name">Student's name</label><input id="t-name"></div>
+          <div><label for="t-father">Father's name</label><input id="t-father"></div>
+          <div><label for="t-mother">Mother's name</label><input id="t-mother"></div>
+          <div><label for="t-dob">Date of birth</label><input type="date" id="t-dob"></div>
+          <div><label for="t-adno">Admission no.</label><input id="t-adno"></div>
+          <div><label for="t-admitted">Date of admission</label><input type="date" id="t-admitted"></div>
+          <div><label for="t-classname">Class last studied</label><input id="t-classname"></div>
+          <div><label for="t-exam">Last exam taken</label><input id="t-exam" placeholder="e.g. Class 7 annual exam"></div>
+          <div><label for="t-result">Result</label><input id="t-result" placeholder="e.g. Passed"></div>
+          <div><label for="t-promoted">Qualified for promotion to</label><input id="t-promoted" placeholder="e.g. Class 8"></div>
+          <div><label for="t-fees">Fees paid up to</label><input id="t-fees" placeholder="e.g. March 2027"></div>
+          <div><label for="t-leaving">Date of leaving</label><input type="date" id="t-leaving"></div>
+          <div><label for="t-reason">Reason for leaving</label><input id="t-reason" placeholder="e.g. Parents' transfer"></div>
+          <div><label for="t-conduct">Conduct</label><select id="t-conduct"><option>Good</option><option>Very good</option><option>Excellent</option><option>Satisfactory</option></select></div>
+          <div style="grid-column:1/-1"><label for="t-remarks">Remarks</label><input id="t-remarks"></div>
+        </div>
+        <div style="margin-top:14px"><label>Design</label><div class="designs" id="d-tc"></div></div>
+        <div class="row" style="margin-top:12px"><button type="button" class="btn" id="t-go">Issue &amp; print TC</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CC -->
+  <section id="tab-cc" hidden>
+    <div class="card">
+      <h2>Character Certificate (CC)</h2>
+      <div class="sub">Choose the student, check the details and print.</div>
+      <div class="grid">
+        <div><label for="k-class">Class</label><select id="k-class"></select></div>
+        <div><label for="k-student">Student</label><select id="k-student"><option value="">Choose a class first</option></select></div>
+        <div style="align-self:end"><label class="row" style="text-transform:none;letter-spacing:0;font-size:13px;color:var(--text2)"><input type="checkbox" id="k-inactive" style="width:auto"> Show students who already left</label></div>
+      </div>
+      <div id="k-form" hidden style="margin-top:14px">
+        <div class="grid">
+          <div><label for="k-name">Student's name</label><input id="k-name"></div>
+          <div><label for="k-father">Father's name</label><input id="k-father"></div>
+          <div><label for="k-classname">Class</label><input id="k-classname"></div>
+          <div><label for="k-adno">Admission no.</label><input id="k-adno"></div>
+          <div><label for="k-period">Period / session</label><input id="k-period"></div>
+          <div><label for="k-conduct">Conduct &amp; character</label><select id="k-conduct"><option>Good</option><option>Very good</option><option>Excellent</option><option>Satisfactory</option></select></div>
+          <div style="grid-column:1/-1"><label for="k-remarks">Remarks (optional)</label><input id="k-remarks" placeholder="e.g. Took active part in sports and cultural activities"></div>
+        </div>
+        <div style="margin-top:14px"><label>Design</label><div class="designs" id="d-cc"></div></div>
+        <div class="row" style="margin-top:12px"><button type="button" class="btn" id="k-go">Issue &amp; print CC</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- REGISTER -->
+  <section id="tab-register" hidden>
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <h2>Register of certificates</h2>
+        <div class="row">
+          <select id="r-type" style="width:auto"><option value="">All</option><option value="tc">TC</option><option value="cc">CC</option><option value="cert">Prize / merit / participation</option></select>
+          <input id="r-search" placeholder="Search name, number, event…" style="width:220px">
+        </div>
+      </div>
+      <div class="sub">Every certificate ever printed, with its number. Reprint gives exactly the same certificate. A cancelled number is never used again.</div>
+      <div id="r-list"><div class="empty">Loading…</div></div>
+    </div>
+  </section>
+</div>
+
+<div id="print-area"></div>
+
+<script src="js/config-v2.js"></script>
+<script src="js/api.js"></script>
+<script src="js/dues-check.js"></script>
+<script src="js/activity-management.js"></script>
+</body>
+</html>

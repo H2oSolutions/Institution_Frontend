@@ -273,6 +273,9 @@
         #nav-buttons button p     { position: relative; z-index: 1; color: var(--gray-700); font-weight: 600; margin-bottom: var(--space-3); font-size: var(--text-lg); }
         #nav-buttons button small { position: relative; z-index: 1; color: var(--gray-500); font-size: var(--text-sm); font-weight: 500; }
 
+        /* Activity Management (premium module, free for now). To HIDE it, remove the two slashes-stars around the next line: */
+         .activity-module { display: none !important; } 
+
         /* Premium Card */
         .premium-row { width: 100%; }
         .premium-card {
@@ -647,6 +650,14 @@
                                 <div class="pf-pill-text">
                                     <span class="pf-pill-name">Expense Management</span>
                                     <span class="pf-pill-sub">Payees, dues, payments &amp; ledgers</span>
+                                </div>
+                                <div class="pf-pill-price">Free · Open →</div>
+                            </div>
+                            <div class="pf-pill activity-module" id="pf-pill-activity" onclick="event.stopPropagation();window.location.href='activity-management.html'" style="cursor:pointer">
+                                <div class="pf-pill-icon">🏆</div>
+                                <div class="pf-pill-text">
+                                    <span class="pf-pill-name">Activity Management</span>
+                                    <span class="pf-pill-sub">Prizes, certificates, TC &amp; CC</span>
                                 </div>
                                 <div class="pf-pill-price">Free · Open →</div>
                             </div>
