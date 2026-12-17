@@ -80,6 +80,7 @@ async function handleBulkUpload(e) {
         const formData = new FormData();
         formData.append('file', file);
         formData.append('classId', classId);
+        if (typeof joinsInValue === 'function' && joinsInValue('bulk')) formData.append('joinsIn', joinsInValue('bulk'));
         
         console.log('📤 Uploading file:', file.name);
         console.log('📤 Class ID:', classId);

@@ -172,8 +172,11 @@ document.addEventListener('DOMContentLoaded', function() {
         return;
     }
 
-    showSection('designations');
+    // links can open a tab directly, e.g. part1-basic-info.html#students (Sessions page → new admissions)
+    const startTab = (location.hash || '').replace('#', '');
+    showSection(['designations', 'classes', 'staff', 'subjects', 'students', 'hierarchy'].includes(startTab) ? startTab : 'designations');
 
+    loadJoinChoice();
     loadDesignations();
     loadClasses();
     loadStaff();
@@ -794,7 +797,7 @@ function displayStudents() {
 
         row.innerHTML = `
             <td>${index + 1}</td>
-            <td style="${!isActive ? 'opacity: 0.6;' : ''}"><strong>${student.name}</strong></td>
+            <td style="${!isActive ? 'opacity: 0.6;' : ''}"><strong>${student.name}</strong>${student.joinsIn ? `<br><span title="New admission: starts in ${student.joinsInLabel}, no fees this year" style="display:inline-block;margin-top:4px;padding:2px 8px;border-radius:999px;background:#ede9fe;color:#6d28d9;font-size:11px;font-weight:700;">Joins ${student.joinsInLabel}</span>` : ''}</td>
             <td style="${!isActive ? 'opacity: 0.6;' : ''}">${student.fatherName}</td>
             <td style="${!isActive ? 'opacity: 0.6;' : ''}">${student.motherName || '-'}</td>
             <td style="${!isActive ? 'opacity: 0.6;' : ''}"><strong>${student.classId?.className || '-'}</strong></td>
@@ -860,6 +863,57 @@ async function toggleStudentStatus(id, currentStatus) {
     }
 }
 
+/* ── "Joins in" on Add Student / bulk upload ──────────────────────────────────────────────────
+ * Shown only after next session is created on the Sessions page and before the school switches to
+ * it. "Next session" saves the student straight into that session: no fees, lists or dues of this
+ * session count them, and the Sessions page lists them under "New admissions".
+ */
+let joinChoice = null; // { current, next, currentLabel, nextLabel }
+
+async function loadJoinChoice() {
+    try {
+        const url = API_ENDPOINTS.STUDENTS.replace(/\/students$/, '/sessions');
+        const r = await apiGet(url, true);
+        const d = r && r.success ? r.data : null;
+        joinChoice = d && d.nextPrepared ? { current: d.current, next: d.next, currentLabel: d.currentLabel, nextLabel: d.nextLabel } : null;
+    } catch (e) {
+        joinChoice = null; // no session access: the form stays as before
+    }
+    ['student', 'bulk'].forEach(fillJoinSelect);
+    // the students list can show next session's new admissions on their own (hidden everywhere else)
+    const nextOpt = document.getElementById('student-status-next');
+    if (nextOpt) {
+        nextOpt.style.display = joinChoice ? '' : 'none';
+        if (joinChoice) nextOpt.textContent = `🟣 New admissions for ${joinChoice.nextLabel}`;
+    }
+}
+
+function fillJoinSelect(pre) {
+    const wrap = document.getElementById(pre + '-joins-wrap');
+    const sel = document.getElementById(pre + '-joins');
+    if (!wrap || !sel) return;
+    if (!joinChoice) { wrap.style.display = 'none'; sel.innerHTML = ''; return; }
+    sel.innerHTML =
+        `<option value="">Now - ${joinChoice.currentLabel} (current session)</option>` +
+        `<option value="${joinChoice.next}">Next session - ${joinChoice.nextLabel} (new admission)</option>`;
+    wrap.style.display = '';
+    const hint = document.getElementById(pre + '-joins-hint');
+    const showHint = () => {
+        if (!hint) return;
+        hint.textContent = sel.value
+            ? `Saved only in ${joinChoice.nextLabel}, in the class chosen above. No ${joinChoice.currentLabel} fees, and not shown in this year's fee lists.`
+            : `Studies now: pays ${joinChoice.currentLabel} fees.`;
+        hint.style.color = sel.value ? '#7c3aed' : '';
+    };
+    sel.onchange = showHint;
+    showHint();
+}
+
+function joinsInValue(pre) {
+    const sel = document.getElementById(pre + '-joins');
+    return joinChoice && sel && sel.value ? sel.value : undefined;
+}
+
 async function handleAddStudent(e) {
     e.preventDefault();
 
@@ -903,7 +957,8 @@ async function handleAddStudent(e) {
             classId,
             mobileNo,
             dateOfBirth:   dateOfBirth  || undefined,
-            simpleAddress: simpleAddress || undefined
+            simpleAddress: simpleAddress || undefined,
+            joinsIn:       joinsInValue('student')
         }, true);
         hideLoading();
 
@@ -914,10 +969,15 @@ async function handleAddStudent(e) {
             showBulkUploadResultsModal({
                 className: classesData.find(c => c._id === classId)?.className || 'Class',
                 total: 1, successful: 1, failed: 0, totalInClass,
-                errors: [], successMessage: 'Student added successfully!'
+                errors: [], successMessage: response.joinsIn
+                    ? `Student added for ${joinChoice ? joinChoice.nextLabel : response.joinsIn} (new admission - no fees this year)`
+                    : 'Student added successfully!'
             });
 
             document.getElementById('add-student-form').reset();
+            fillJoinSelect('student');
+            // a next-session student is not in this year's list: show the new admissions list instead
+            if (response.joinsIn) document.getElementById('student-status-filter').value = 'next';
             const studentMobileInput = document.getElementById('student-mobile');
             if (studentMobileInput) studentMobileInput.classList.remove('phone-valid', 'phone-invalid');
 

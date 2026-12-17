@@ -985,6 +985,11 @@
                                 <option value="">Choose a class...</option>
                             </select>
                         </div>
+                        <div id="bulk-joins-wrap" style="display:none">
+                            <label for="bulk-joins">Joins in *</label>
+                            <select id="bulk-joins"></select>
+                            <small id="bulk-joins-hint" style="display:block; margin-top: var(--space-2); color: var(--gray-600);"></small>
+                        </div>
                         <div>
                             <label for="student-file">Upload Excel File *</label>
                             <input type="file" id="student-file" accept=".xls,.xlsx" required>
@@ -1004,6 +1009,11 @@
                         <select id="student-class" required>
                             <option value="">Select class...</option>
                         </select>
+                    </div>
+                    <div id="student-joins-wrap" style="display:none">
+                        <label for="student-joins">Joins in *</label>
+                        <select id="student-joins"></select>
+                        <small id="student-joins-hint" style="display:block; margin-top: var(--space-2); color: var(--gray-600);"></small>
                     </div>
                     <div>
                         <label for="student-name">Name *</label>
@@ -1039,6 +1049,7 @@
                         <option value="true">🟢 Active Students Only</option>
                         <option value="false">🔴 Inactive Students Only</option>
                         <option value="all">⚪ All Students (Active & Inactive)</option>
+                        <option value="next" id="student-status-next" style="display:none">🟣 New admissions for next session</option>
                     </select>
                     <button onclick="searchStudents()">Search</button>
                     <button onclick="loadAllStudents()">Show All</button>
@@ -1203,4 +1214,3 @@
     <script src="js/students-bulk.js"></script>
 </body>
 </html>
-
