@@ -816,7 +816,7 @@ function displayStudents() {
 async function toggleStudentStatus(id, currentStatus) {
     const actionText = currentStatus ? 'deactivate' : 'activate';
     
-    if (!confirm(`Are you sure you want to ${actionText} this student?\n\n${currentStatus ? 'They will be hidden from attendance, fee reports, and exam rosters.' : 'They will be restored to all active rosters.'}`)) {
+    if (!confirm(`Are you sure you want to ${actionText} this student?\n\n${currentStatus ? 'They will be hidden from attendance, fee reports, and exam rosters. Unpaid fees stay visible in Fee Management → Dues Report → Previous session dues.' : 'They will be restored to all active rosters. A student who left in an earlier session is not charged this session\'s fees unless added again on the Sessions page.'}`)) {
         return;
     }
 
@@ -844,7 +844,8 @@ async function toggleStudentStatus(id, currentStatus) {
             deactivatedBy: !currentStatus ? actorName : null 
         };
 
-        const response = await apiPut(API_ENDPOINTS.STUDENTS + '/' + id, payload, true);
+        // making a student active / inactive needs the owner's security code (asked only if it is set)
+        const response = await withSecurityCode(code => apiPut(API_ENDPOINTS.STUDENTS + '/' + id, securityCodeBody(payload, code), true));
         hideLoading();
         
         if (response.success) {
@@ -955,7 +956,7 @@ async function deleteStudent(id) {
     if (!confirm('Are you sure you want to delete this student?')) return;
     try {
         showLoading('Deleting student...');
-        const response = await apiDelete(API_ENDPOINTS.STUDENTS + '/' + id, true);
+        const response = await withSecurityCode(code => apiDelete(API_ENDPOINTS.STUDENTS + '/' + id, true, securityCodeHeader(code)));
         hideLoading();
         if (response.success) {
             showSuccess(response.message);
@@ -1231,7 +1232,8 @@ async function saveEdit() {
                     simpleAddress: document.getElementById('edit-student-address')?.value.trim()  || undefined
                 };
                 showLoading('Updating student...');
-                response = await apiPut(API_ENDPOINTS.STUDENTS + '/' + currentEditId, updatedData, true);
+                // a class change needs the owner's security code (asked only if the server wants it)
+                response = await withSecurityCode(code => apiPut(API_ENDPOINTS.STUDENTS + '/' + currentEditId, securityCodeBody(updatedData, code), true));
                 hideLoading();
                 if (response.success) {
                     showSuccess(response.message);

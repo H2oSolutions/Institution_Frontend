@@ -333,6 +333,35 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:#f1f5f9;color:var(--t
 .fm-warn{background:#fff7ed;border:1.5px solid #fed7aa;border-radius:9px;padding:9px 13px;font-size:12px;color:#c2410c;font-weight:600;margin-bottom:14px}
 .builder-empty{text-align:center;padding:24px;font-size:13px;color:var(--text3);font-weight:600;background:var(--surface2);border-radius:11px;border:1.5px dashed var(--border)}
 .session-pill{display:inline-flex;align-items:center;gap:6px;background:#eef2ff;border:1.5px solid #c7d2fe;border-radius:999px;padding:5px 14px;font-size:12px;font-weight:800;color:#4f46e5;margin-bottom:14px}
+/* sessions: switcher, banners, Fee Setup copy box, old dues and concession report */
+.fm-session-badge.not-current{background:#fef3c7;color:#92400e;border-color:#fcd34d}
+.session-menu{position:absolute;z-index:500;background:#fff;border:1.5px solid #e2e8f0;border-radius:12px;box-shadow:0 14px 40px rgba(15,23,42,.18);padding:8px;min-width:230px}
+.session-menu .sm-title{font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:.08em;color:#94a3b8;padding:4px 8px}
+.session-menu button{display:flex;flex-direction:column;align-items:flex-start;width:100%;border:none;background:none;padding:8px 10px;border-radius:8px;cursor:pointer;text-align:left}
+.session-menu button:hover{background:#f1f5f9}.session-menu button.on{background:#eef2ff}
+.session-menu button b{font-size:13px;color:#0f172a}.session-menu button span{font-size:11px;color:#64748b;font-weight:600}
+.session-menu .sm-link{display:block;margin-top:6px;padding:8px 10px;border-top:1px solid #f1f5f9;font-size:12px;font-weight:800;color:#4f46e5;text-decoration:none}
+.ses-banner{border-radius:12px;padding:11px 15px;margin-bottom:12px;font-size:13px;line-height:1.5;border:1.5px solid}
+.ses-banner button{margin-left:6px;border:none;border-radius:8px;padding:5px 12px;font-weight:800;font-size:12px;cursor:pointer;background:#fff;border:1.5px solid currentColor;color:inherit}
+.ses-banner a{font-weight:800;color:inherit;margin-left:6px}
+.ses-past{background:#fffbeb;border-color:#fcd34d;color:#92400e}.ses-next{background:#eff6ff;border-color:#93c5fd;color:#1e40af}
+.ses-warn{background:#fff7ed;border-color:#fdba74;color:#9a3412}.ses-danger{background:#fef2f2;border-color:#fca5a5;color:#991b1b}.ses-ok{background:#ecfdf5;border-color:#6ee7b7;color:#065f46}
+.copy-box{background:#f5f3ff;border:1.5px dashed #a5b4fc;border-radius:12px;padding:14px;margin-top:12px;color:#3730a3;font-size:13px}
+.copy-box.cb-past{background:#fffbeb;border-color:#fcd34d;color:#92400e}.copy-box.cb-next{background:#eff6ff;border-color:#93c5fd;color:#1e40af}
+.copy-box .cb-title{font-weight:900;font-size:14px;margin-bottom:4px}.copy-box .cb-sub{font-size:12px;margin-bottom:10px;color:#4338ca}
+.copy-box .cb-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.copy-box .cb-row label{font-size:12px;font-weight:800;display:flex;align-items:center;gap:4px}
+.copy-box .cb-row input,.copy-box .cb-row select{width:72px;padding:6px 8px;border:1.5px solid #c7d2fe;border-radius:8px;font-weight:700}
+.old-due-box{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:#fef2f2;border:1.5px solid #fecaca;border-radius:12px;padding:10px 14px;margin:10px 0;color:#991b1b;font-size:13px;font-weight:700}
+.old-due-box button{border:none;border-radius:8px;padding:6px 12px;font-weight:800;font-size:12px;cursor:pointer;background:#dc2626;color:#fff}
+.sb-old{background:#fef2f2;color:#b91c1c;border:1.5px solid #fca5a5}
+.dues-modes{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.dues-modes button{border:1.5px solid #e2e8f0;background:#fff;border-radius:999px;padding:7px 16px;font-weight:800;font-size:12.5px;cursor:pointer;color:#475569}
+.dues-modes button.on{background:#4f46e5;border-color:#4f46e5;color:#fff}
+.od-tag{display:inline-block;border-radius:999px;padding:2px 9px;font-size:10.5px;font-weight:800}
+.od-tag.on{background:#dcfce7;color:#166534}.od-tag.off{background:#f1f5f9;color:#475569}
+.cr-actions button{border:none;border-radius:7px;padding:5px 10px;font-weight:800;font-size:11px;cursor:pointer;margin:1px}
+.cr-edit{background:#eef2ff;color:#4338ca}.cr-del{background:#fef2f2;color:#b91c1c}
 @media(max-width:768px){
   .fm-header{padding:11px 13px}.fm-container{padding:12px 11px 120px}
   .fm-grid-2{grid-template-columns:1fr}.fm-tabs{gap:2px}
@@ -719,6 +748,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:#f1f5f9;color:var(--t
 </div>
 
 <div class="fm-container">
+  <div id="session-banner"></div>
   <div class="fm-tabs">
     <button class="fm-tab active" id="tab1-btn" onclick="switchTab(1)"><div class="fm-tab-num">1</div>Fee Heads</button>
     <button class="fm-tab" id="tab2-btn" onclick="switchTab(2)"><div class="fm-tab-num">2</div>Transport</button>
@@ -851,7 +881,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:#f1f5f9;color:var(--t
   <div id="tab3" style="display:none">
     <div class="fm-card">
       <div class="fm-card-title">Session and Start Month</div>
-      <div class="fm-card-sub">Session is auto-detected from your institution's current academic year.</div>
+      <div class="fm-card-sub">Pick the session to set up. The current session is the one your school is in; the next one can be copied from it.</div>
       <div class="fm-grid-2">
         <div class="fm-form-group">
           <label class="fm-label">Session *</label>
@@ -867,6 +897,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:#f1f5f9;color:var(--t
           </select>
         </div>
       </div>
+      <div id="fs-session-note"></div>
     </div>
     <div class="fm-card">
       <div class="fm-card-title">Regular Fee Entries</div>
@@ -912,6 +943,13 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:#f1f5f9;color:var(--t
           <span class="search-icon">&#128269;</span>
           <input type="text" id="st-search" class="fm-input" placeholder="Name, roll number..." oninput="filterStudents()">
         </div>
+        <div class="fm-form-group" id="st-show-wrap">
+          <label class="fm-label">Show</label>
+          <select id="st-show" class="fm-select" onchange="filterStudents()">
+            <option value="">All students</option>
+            <option value="old">With previous session dues</option>
+          </select>
+        </div>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:4px">
         <div style="display:flex;align-items:center;gap:5px;font-size:12px;font-weight:700"><div style="width:16px;height:16px;border-radius:4px;background:var(--amber-bg);border:1.5px solid var(--amber-border)"></div>Unpaid</div>
@@ -924,6 +962,14 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:#f1f5f9;color:var(--t
   </div>
 
   <div id="tab6" style="display:none">
+    <div class="dues-modes" id="dues-modes">
+      <button type="button" class="on" data-mode="dues" onclick="frDuesMode('dues')">&#128176; This session's dues</button>
+      <button type="button" data-mode="old" onclick="frDuesMode('old')">&#128197; Previous session dues</button>
+      <button type="button" data-mode="concessions" onclick="frDuesMode('concessions')">&#127942; Concession report</button>
+    </div>
+    <div id="old-dues-view" style="display:none"></div>
+    <div id="concession-view" style="display:none"></div>
+    <div id="dues-main-view">
     <div class="fm-card">
       <div class="fm-card-title">&#128176; Dues & Defaulters Report</div>
       <div class="fm-card-sub">View and export students with outstanding fee balances (includes previous month carry-forwards).</div>
@@ -995,6 +1041,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:#f1f5f9;color:var(--t
           </tbody>
         </table>
       </div>
+    </div>
     </div>
   </div>
 
@@ -1101,6 +1148,8 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:#f1f5f9;color:var(--t
             <option value="otherDue">Other dues</option>
             <option value="notice">Fee notices (app)</option>
             <option value="transport">Transport</option>
+            <option value="session">Sessions (new session, moves)</option>
+            <option value="student">Students (class, active / inactive)</option>
             <option value="security">Security code</option>
           </select>
         </div>
@@ -2190,6 +2239,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:#f1f5f9;color:var(--t
 <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.3.0/exceljs.min.js"></script>
 <script src="js/config-v2.js"></script>
 <script src="js/api.js"></script>
+<script src="js/session-switch.js"></script>
 <script src="js/fee-management.js"></script>
 <script src="js/fee-receipts.js"></script>
 

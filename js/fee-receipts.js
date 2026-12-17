@@ -255,13 +255,25 @@
       FR.meta = res.meta || null;
       window.feeStatusData = FR.data;  // used by the concession modal + tab switching
       feeStatusData = FR.data;
+      var showWrap = document.getElementById('st-show-wrap');
+      if (showWrap) showWrap.style.display = FR.meta && FR.meta.position && FR.meta.position !== 'current' ? 'none' : '';
       if (!FR.data.length) {
+        var nextEmpty = res.structure && FR.meta && FR.meta.position === 'next';
         el.innerHTML = '<div class="fm-card"><div class="fm-empty"><div class="ei">' + (res.structure ? '&#10003;' : '!') + '</div>' +
-          (res.structure ? 'No students found.' : 'No fee structure for ' + esc(session) + '. Go to Fee Setup (Tab 3) first.') + '</div></div>';
+          (nextEmpty ? 'No students in ' + esc(session) + ' yet. Promote students to ' + esc(session) + ' on the <a href="sessions.html">Sessions page</a> first.'
+            : res.structure ? 'No students found.' : 'No fee structure for ' + esc(session) + '. Go to Fee Setup (Tab 3) first.') + '</div></div>';
         return;
       }
       if (FR.expanded && !stuById(FR.expanded)) FR.expanded = null;
+      // opened from "Collect old dues": show that student straight away
+      var want = null;
+      try { want = sessionStorage.getItem('feeOpenStudent'); if (want) sessionStorage.removeItem('feeOpenStudent'); } catch (e) {}
+      if (want && stuById(want)) FR.expanded = want;
       filterStudents();
+      if (want && FR.expanded === want) {
+        var row = document.getElementById('sr-' + want);
+        if (row) row.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     }).catch(function (e) {
       el.innerHTML = '<div class="fm-card"><div class="fm-empty"><div class="ei">!</div>' + esc(e.message) + '</div></div>';
     });
@@ -282,11 +294,36 @@
 
   window.filterStudents = function () {
     var q = (document.getElementById('st-search') ? document.getElementById('st-search').value : '').toLowerCase().trim();
-    window.filteredStatus = q ? FR.data.filter(function (s) {
-      return (s.name && s.name.toLowerCase().indexOf(q) > -1) || String(s.rollNo || '').toLowerCase().indexOf(q) > -1 ||
+    var show = document.getElementById('st-show') ? document.getElementById('st-show').value : '';
+    window.filteredStatus = FR.data.filter(function (s) {
+      if (show === 'old' && !(s.previousDues && s.previousDues.total > 0)) return false;
+      return !q || (s.name && s.name.toLowerCase().indexOf(q) > -1) || String(s.rollNo || '').toLowerCase().indexOf(q) > -1 ||
         String(s.fatherName || '').toLowerCase().indexOf(q) > -1;
-    }) : FR.data.slice();
+    });
     renderStudentList();
+  };
+
+  /* ═════════════════════ previous session dues (sessions that are over) ═════════════════════ */
+
+  // a light "Defaulter" label next to the name when fees of an earlier session are unpaid (CEO)
+  function defaulterTag(s) {
+    return s.previousDues && s.previousDues.total > 0
+      ? ' <span class="fr-def" title="Unpaid fees of ' + esc(s.previousDues.sessions.map(function (x) { return x.session + ': ' + rs(x.total); }).join(', ')) + '">Defaulter</span>'
+      : '';
+  }
+  function oldDuesBox(stu) {
+    var pd = stu.previousDues;
+    if (!pd || !(pd.total > 0)) return '';
+    return pd.sessions.map(function (x) {
+      return '<div class="old-due-box">&#9888; Previous session dues ' + esc(x.session) + (x.className ? ' (' + esc(x.className) + ')' : '') + ': ' + rs(x.total) +
+        (x.transport ? ' <span style="font-weight:600">(fees ' + rs(x.regular) + ' + transport ' + rs(x.transport) + ')</span>' : '') +
+        ' <button type="button" onclick="frCollectOld(\'' + stu.studentId + '\',\'' + esc(x.session) + '\',\'' + esc(x.classId || '') + '\')">Collect ' + esc(x.session) + ' dues</button></div>';
+    }).join('');
+  }
+  // Old dues are collected in that session's own view (its months and its class), receipt numbered in the current series.
+  // The page reloads in that session and opens the student in Fee Status straight away.
+  window.frCollectOld = function (sid, session, classId) {
+    if (typeof window.switchViewSession === 'function') window.switchViewSession(session, sid, classId || null);
   };
 
   function rowSummaryHtml(s) {
@@ -294,10 +331,11 @@
     var cls = s.class ? s.class.className : '-';
     return '<div class="stu-summary" onclick="toggleStudent(\'' + s.studentId + '\')">' +
       '<div class="stu-av">' + esc((s.name || '?').charAt(0).toUpperCase()) + '</div>' +
-      '<div class="stu-info"><div class="stu-name">' + esc(s.name) +
+      '<div class="stu-info"><div class="stu-name">' + esc(s.name) + defaulterTag(s) +
       (s.concessions && s.concessions.length ? ' <span title="Concession active" style="font-size:11px">&#127942;</span>' : '') + '</div>' +
-      '<div class="stu-sub">' + esc(cls) + (s.rollNo ? ' &middot; Roll ' + esc(s.rollNo) : '') + (s.fatherName ? ' &middot; S/O ' + esc(s.fatherName) : '') + '</div></div>' +
-      '<div class="stu-badges">' +
+      '<div class="stu-sub">' + esc(cls) + (s.currentClass ? ' <span style="color:#b45309">(now ' + esc(s.currentClass.className) + ')</span>' : '') +
+      (s.rollNo ? ' &middot; Roll ' + esc(s.rollNo) : '') + (s.fatherName ? ' &middot; S/O ' + esc(s.fatherName) : '') + '</div></div>' +
+      '<div class="stu-badges">' + (s.previousDues && s.previousDues.total > 0 ? '<span class="s-badge sb-old" title="Unpaid fees of earlier sessions">Old ' + rs(s.previousDues.total) + '</span>' : '') +
       '<span class="s-badge sb-paid">' + rs(s.totals.paid) + '</span>' +
       (dueNow > 0 ? '<span class="s-badge sb-due">' + rs(dueNow) + ' due</span>' : '<span class="s-badge sb-zero">Rs.0 due</span>') +
       (s.totals.sessionDue > 0 ? '<span class="s-badge sb-due" style="opacity:.7">' + rs(s.totals.sessionDue) + ' session</span>' : '<span class="s-badge sb-zero">All clear</span>') +
@@ -346,9 +384,13 @@
     var curName = (FR.meta && FR.meta.currentOrder >= 0 && FR.meta.currentOrder <= 11)
       ? SHORT_MONTHS[(FR.meta.startMonth + FR.meta.currentOrder) % 12] : 'now';
     var t = stu.totals;
-    var html = '<div class="stu-detail-header">' +
+    var pos = (FR.meta && FR.meta.position) || 'current';
+    var html = oldDuesBox(stu) + (pos === 'past' && stu.currentClass
+      ? '<div class="fr-note">Class in ' + esc(session) + ': <b>' + esc(stu.class ? stu.class.className : '-') + '</b> &middot; now in <b>' + esc(stu.currentClass.className) + '</b>. ' +
+        'Money taken here clears ' + esc(session) + ' dues; the receipt gets a ' + esc((window.SESSION_INFO && window.SESSION_INFO.current) || 'current') + ' number.</div>'
+      : '') + '<div class="stu-detail-header">' +
       '<div class="stu-detail-av">' + esc((stu.name || '?').charAt(0).toUpperCase()) + '</div>' +
-      '<div style="flex:1;min-width:0"><div class="stu-full-name">' + esc(stu.name) + '</div>' +
+      '<div style="flex:1;min-width:0"><div class="stu-full-name">' + esc(stu.name) + defaulterTag(stu) + '</div>' +
       '<div class="stu-detail-sub"><span>' + esc(stu.class ? stu.class.className : '-') + '</span>' +
       (stu.rollNo ? '<span>Roll ' + esc(stu.rollNo) + '</span>' : '') +
       (stu.fatherName ? '<span>S/O ' + esc(stu.fatherName) + '</span>' : '') +
@@ -361,16 +403,17 @@
       '<div class="sum-box sum-total"><div class="sl">Total</div><div class="sv">' + rs(t.total) + '</div></div>' +
       '</div></div>';
 
-    // Transport assignment (existing helper)
+    // Transport assignment (existing helper) — a finished session keeps what it had
+    var locked = pos === 'past';
     html += '<div class="transport-row"><div class="tl">Transport: ' +
-      (stu.transport ? '<b>' + esc(stu.transport.routeName) + '</b>' : '<span style="color:var(--text3)">Not Assigned</span>') + '</div>' +
-      '<select onchange="quickAssignTransport(\'' + sid + '\',this.value,\'' + esc(session) + '\')"><option value="">No Transport</option>' +
+      (stu.transport ? '<b>' + esc(stu.transport.routeName) + '</b>' + (locked ? ' <span class="fr-muted">Rs.' + stu.transport.amount + '/mo in ' + esc(session) + '</span>' : '') : '<span style="color:var(--text3)">Not Assigned</span>') + '</div>' +
+      (locked ? '' : '<select onchange="quickAssignTransport(\'' + sid + '\',this.value,\'' + esc(session) + '\')"><option value="">No Transport</option>' +
       (window.transportRoutes || []).map(function (rt) {
-        return '<option value="' + rt._id + '"' + (stu.transport && stu.transport.routeId === rt._id ? ' selected' : '') + '>' + esc(rt.name) + ' Rs.' + rt.amount + '/mo</option>';
-      }).join('') + '</select></div>';
+        return '<option value="' + rt._id + '"' + (stu.transport && stu.transport.routeId === rt._id ? ' selected' : '') + '>' + esc(rt.name) + ' Rs.' + (pos === 'current' ? rt.amount : (stu.transport && stu.transport.routeId === rt._id ? stu.transport.amount : rt.amount)) + '/mo</option>';
+      }).join('') + '</select>') + '</div>';
 
     // Concession (existing helpers)
-    var isAdmin = (localStorage.getItem('userType') || '') === 'institution';
+    var isAdmin = (localStorage.getItem('userType') || '') === 'institution' && !locked;
     var cons = stu.concessions || [];
     html += '<div class="transport-row" style="border-color:#fde68a;background:#fffbeb">' +
       '<div class="tl" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">&#127942; Concession: ' +
@@ -388,10 +431,47 @@
     html += sectionHtml(stu, 'regular');
     if (stu.transportLedger) html += sectionHtml(stu, 'transport');
     html += cancelledHtml(stu);
+    if (pos === 'current') html += '<div id="fr-prev-' + sid + '">' + previousHtml(stu) + '</div>';
     if (isAdmin) {
       html += '<div class="fr-hlink"><a href="javascript:void(0)" onclick="frStudentHistory(\'' + sid + '\')">&#128338; See every change for ' + esc(stu.name) + ' (History)</a></div>';
     }
     return html;
+  }
+
+  // Every payment of the earlier sessions (e.g. 2026-27), newest first, below this session's months (CEO).
+  // The list comes with the student's own record; on the class list it is fetched when the student is opened.
+  function previousHtml(stu) {
+    var list = stu.previousReceipts;
+    if (!list) { loadPrevious(stu.studentId); return '<div class="fr-prev"><div class="fr-prev-title">&#128336; Earlier sessions</div><div class="fr-muted">Loading...</div></div>'; }
+    if (!list.length) return '';
+    var bySession = {};
+    list.forEach(function (r) { (bySession[r.session] = bySession[r.session] || []).push(r); });
+    return Object.keys(bySession).sort().reverse().map(function (ses) {
+      var rows = bySession[ses];
+      var total = rows.reduce(function (x, r) { return x + r.paid; }, 0);
+      return '<div class="fr-prev"><div class="fr-prev-title">&#128336; ' + esc(ses) + ' &mdash; payments <span class="fr-muted">' + rows.length + ' receipt' + (rows.length === 1 ? '' : 's') + ', ' + rs(total) + '</span></div>' +
+        rows.map(function (r) {
+          return '<div class="fr-prev-row"><div><a href="javascript:void(0)" onclick="frPrintReceipt(\'' + r.receiptId + '\')">&#128424; ' + esc(r.receiptNo) + '</a>' +
+            '<div class="fr-muted">' + esc(fmtDateTime(r.receivedAt)) + ' &middot; ' + (r.mode === 'cash' ? 'Cash' : 'Online') + (r.source === 'import' ? ' &middot; old system' : r.source === 'parent_app' ? ' &middot; parent app' : '') + '</div></div>' +
+            '<div>' + (r.type === 'transport' ? '&#128652; Transport' : 'Regular') + (r.months ? ' &middot; ' + esc(r.months) : '') + '</div>' +
+            '<div class="fr-prev-amt">' + rs(r.paid) + '</div></div>';
+        }).join('') + '</div>';
+    }).join('');
+  }
+  function loadPrevious(sid) {
+    if (FR.prevLoading && FR.prevLoading[sid]) return;
+    FR.prevLoading = FR.prevLoading || {};
+    FR.prevLoading[sid] = true;
+    var session = currentSession || document.getElementById('st-session').value;
+    req('GET', API_FC + '/student/' + sid + '?session=' + encodeURIComponent(session)).then(function (res) {
+      var stu = stuById(sid);
+      if (stu) stu.previousReceipts = (res.data && res.data.previousReceipts) || [];
+      var el = document.getElementById('fr-prev-' + sid);
+      if (el && stu) el.innerHTML = previousHtml(stu);
+    }).catch(function () {
+      var el = document.getElementById('fr-prev-' + sid);
+      if (el) el.innerHTML = '';
+    }).then(function () { FR.prevLoading[sid] = false; });
   }
 
   // Cancelled receipts stay on the student's account, so a receipt a parent brings back months later
@@ -779,7 +859,12 @@
       var cut = r.legacy && r.legacy.waiverReduced > 0
         ? '<br>' + esc(r.legacy.decision || ('Waiver reduced by Rs.' + r.legacy.waiverReduced + ' as decided by the school')) : '';
       imported = '<div class="imp">Imported from the old system' + (parts.length && parts[0].originalDate ? ' &middot; original entry ' + esc(fmtDateTime(parts[0].originalDate)) : '') +
-        (saved ? '<br>Old system saved it on: ' + esc(saved) + (moved ? ' &mdash; shown here on the month it actually paid for' : '') : '') + cut + '</div>';
+        (saved ? '<br>Old system saved it on: ' + esc(saved) + (moved ? ' &mdash; counted here oldest month first' : '') : '') + cut + '</div>';
+    }
+    // receipts counted again "oldest month first" (scripts/fixOldestFirst.js): same money, same receipt
+    if (r.reflow && r.reflow.at && r.source !== 'import') {
+      imported += '<div class="imp">Counted again oldest month first on ' + esc(fmtDateTime(r.reflow.at)) +
+        ' &middot; same receipt, same amount; earlier dues are cleared first</div>';
     }
     var gw = r.gateway && r.gateway.easepayid
       ? '<div class="imp">Paid online in the parent app &middot; Easebuzz ID ' + esc(r.gateway.easepayid) + (r.gateway.txnid ? ' &middot; Order ' + esc(r.gateway.txnid) : '') +
@@ -789,18 +874,26 @@
       if (!r.account) return '';
       var A = r.account;
       var amt = A.dueTillNowAfter;
-      var when = esc(istMonthYear(r.receivedAt));
       // School fee + Transport = Total, so a parent never reads one fee's line as everything owed (CEO).
-      // Receipts made before this keep their single line.
-      if (A.otherType && A.otherDueTillNow != null) {
-        var school = isT ? A.otherDueTillNow : amt;
-        var trn = isT ? amt : A.otherDueTillNow;
-        var total = school + trn;
-        return '<div class="acct ' + (total > 0 ? 'due' : 'clear') + '">Total dues till ' + when + ': <b>' + inr(total) + '</b>' +
-          '<div class="acct-split">School fee ' + inr(school) + ' + Transport ' + inr(trn) + ' = ' + inr(total) + '</div></div>' + (extra || '');
+      // Receipts made before Dec 10, 2026 keep their single line.
+      var both = A.otherType && A.otherDueTillNow != null;
+      var school = both ? (isT ? A.otherDueTillNow : amt) : 0;
+      var trn = both ? (isT ? amt : A.otherDueTillNow) : 0;
+      var split = both ? '<div class="acct-split">School fee ' + inr(school) + ' + Transport ' + inr(trn) + ' = ' + inr(school + trn) + '</div>' : '';
+      // dues of a finished session, paid later: say which session is left with what
+      if (r.collectedInSession) {
+        if (both) return '<div class="acct ' + (school + trn > 0 ? 'due' : 'clear') + '">Dues of session ' + esc(r.session) + ' left: <b>' + inr(school + trn) + '</b>' + split + '</div>' + (extra || '');
+        return '<div class="acct ' + (amt > 0 ? 'due' : 'clear') + '">' + (isT ? 'Transport dues' : 'Dues') + ' of session ' + esc(r.session) + ' left: <b>' + inr(amt) + '</b></div>' + (extra || '');
+      }
+      var when = esc(istMonthYear(r.receivedAt));
+      if (both) {
+        return '<div class="acct ' + (school + trn > 0 ? 'due' : 'clear') + '">Total dues till ' + when + ': <b>' + inr(school + trn) + '</b>' + split + '</div>' + (extra || '');
       }
       return '<div class="acct ' + (amt > 0 ? 'due' : 'clear') + '">Total ' + (isT ? 'transport ' : '') + 'dues till ' + when + ': <b>' + inr(amt) + '</b></div>' + (extra || '');
     };
+    var oldNote = r.collectedInSession
+      ? '<div class="imp">Previous session dues of ' + esc(r.session) + ', paid in session ' + esc(r.collectedInSession) + '</div>'
+      : '';
     var acct = duesLine();
     if (r.layout === 'carry') {
       // Desk receipt the "Previous Due" way: what earlier receipts left + the months taken now
@@ -885,10 +978,10 @@
       (s.institutionPhone ? '<div class="ss">Ph: ' + esc(s.institutionPhone) + '</div>' : '') +
       '<div class="lbl">' + (isT ? 'Transport Fee Receipt' : 'Fee Receipt') + '</div></div>' +
       '<div class="hr"><b>' + esc(r.receiptNo) + '</b><br>' + esc(fmtDateTime(r.receivedAt)) + '<br>Session ' + esc(r.session) + '</div></div>' +
-      '<div class="parts">' + chip('Student', s.studentName) + chip('Class', s.className) + chip('Roll', s.rollNo) + chip('Adm', s.admissionNo) +
+      '<div class="parts">' + chip('Student', s.studentName) + chip('Class', s.className + (s.currentClassName ? ' (now ' + s.currentClassName + ')' : '')) + chip('Roll', s.rollNo) + chip('Adm', s.admissionNo) +
       chip('Father', s.fatherName) + chip('Route', s.routeName) + chip('Mode', modeLabel(r.mode)) + '</div>' +
       '<div style="padding:0 8px"><table class="fee"><thead><tr><th class="c-sn">#</th><th>Particulars</th><th class="c-amt">Due</th><th class="c-amt">Paid</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
-      '<table class="tot">' + tot + '</table>' + acct +
+      '<table class="tot">' + tot + '</table>' + acct + oldNote +
       imported + gw +
       '<div class="words">In words: <b>' + esc(s.amountInWords || '') + ' Only</b></div>' +
       (r.remark ? '<div class="rm"><b>Remark:</b> ' + esc(r.remark) + '</div>' : '') +
@@ -1441,6 +1534,323 @@
     }
   }
 
+  /* ═════════════════ Tab 6: Previous session dues · Concession report ═════════════════ */
+
+  var ODUE = { rows: [], sessions: [], current: null, built: false };
+  var CREP = { rows: [], summary: null, session: null, built: false };
+  var CAT = { staff_ward: 'Staff ward', sibling: 'Sibling', merit: 'Merit', rte: 'RTE', financial: 'Financial help', other: 'Other' };
+
+  function classOptions(first) {
+    return '<option value="">' + first + '</option>' + (window.classes || []).map(function (c) {
+      return '<option value="' + c._id + '">' + esc(c.className) + '</option>';
+    }).join('');
+  }
+  function isAdminUser() { return (localStorage.getItem('userType') || '') === 'institution'; }
+  function downloadXlsx(wb, name) {
+    return wb.xlsx.writeBuffer().then(function (buf) {
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+    });
+  }
+
+  window.frDuesMode = function (mode) {
+    Array.prototype.forEach.call(document.querySelectorAll('#dues-modes button'), function (b) { b.classList.toggle('on', b.getAttribute('data-mode') === mode); });
+    document.getElementById('dues-main-view').style.display = mode === 'dues' ? '' : 'none';
+    document.getElementById('old-dues-view').style.display = mode === 'old' ? '' : 'none';
+    document.getElementById('concession-view').style.display = mode === 'concessions' ? '' : 'none';
+    if (mode === 'old') { buildOldDuesView(); window.frOdLoad(); }
+    if (mode === 'concessions') { buildConcessionView(); window.frCrLoad(); }
+  };
+
+  /* ── previous session dues ── */
+  function buildOldDuesView() {
+    var box = document.getElementById('old-dues-view');
+    if (ODUE.built) { document.getElementById('od-class').innerHTML = classOptions('All classes'); return; }
+    ODUE.built = true;
+    box.innerHTML = '<div class="fm-card"><div class="fm-card-title">&#128197; Previous session dues</div>' +
+      '<div class="fm-card-sub">Unpaid fees of sessions that are over &mdash; also of students who left or passed out, and of students who left during this session. ' +
+      'Their dues stay here; when they come back (for example for a TC), make them active and collect. Receipts get the current session\'s numbers.</div>' +
+      '<div class="rpt-filter-bar">' +
+        '<div class="rpt-filter-group"><label>Session</label><select id="od-session" class="fm-select"><option value="">All</option></select></div>' +
+        '<div class="rpt-filter-group"><label>Class (in that session)</label><select id="od-class" class="fm-select">' + classOptions('All classes') + '</select></div>' +
+        '<div class="rpt-filter-group"><label>Students</label><select id="od-status" class="fm-select">' +
+          '<option value="all">All</option><option value="studying">Studying now</option><option value="left">Left / passed out (inactive)</option></select></div>' +
+        '<div class="search-wrap fm-form-group" style="flex:2;margin-bottom:0"><label class="fm-label">Search</label><span class="search-icon">&#128269;</span>' +
+          '<input type="text" id="od-search" class="fm-input" placeholder="Student, father, phone..." oninput="frOdRender()"></div>' +
+        '<button class="rpt-get-btn" id="od-get-btn" type="button" onclick="frOdLoad()">&#128202; Show</button>' +
+      '</div></div><div id="od-results"></div>';
+  }
+
+  window.frOdLoad = function () {
+    var q = [];
+    var sv = document.getElementById('od-session').value, cv = document.getElementById('od-class').value, st = document.getElementById('od-status').value;
+    if (sv) q.push('session=' + encodeURIComponent(sv));
+    if (cv) q.push('classId=' + encodeURIComponent(cv));
+    if (st && st !== 'all') q.push('status=' + st);
+    var out = document.getElementById('od-results');
+    out.innerHTML = '<div class="fm-card"><div class="fm-empty">&#8987; Loading...</div></div>';
+    return req('GET', API_FC + '/old-dues' + (q.length ? '?' + q.join('&') : '')).then(function (res) {
+      ODUE.rows = res.data.rows || [];
+      ODUE.sessions = res.data.sessions || [];
+      ODUE.current = res.data.current;
+      ODUE.summary = res.data.summary;
+      var sel = document.getElementById('od-session');
+      var keep = sel.value;
+      sel.innerHTML = '<option value="">All</option>' + ODUE.sessions.map(function (x) {
+        return '<option value="' + esc(x) + '"' + (x === keep ? ' selected' : '') + '>' + esc(x) + ' (finished)</option>';
+      }).join('') + (ODUE.current ? '<option value="' + esc(ODUE.current) + '"' + (ODUE.current === keep ? ' selected' : '') + '>' + esc(ODUE.current) + ' (students who left)</option>' : '');
+      window.frOdRender();
+    }).catch(function (e) { out.innerHTML = '<div class="fm-card"><div class="fm-empty">' + esc(e.message) + '</div></div>'; });
+  };
+
+  function odVisible() {
+    var q = (document.getElementById('od-search').value || '').toLowerCase().trim();
+    return ODUE.rows.filter(function (r) {
+      return !q || [r.name, r.fatherName, r.phone, r.admissionNo, r.className, r.currentClassName].some(function (v) { return String(v || '').toLowerCase().indexOf(q) > -1; });
+    });
+  }
+  function statusText(r) {
+    if (r.isActive) return '<span class="od-tag on">Studying</span>';
+    var why = r.outcome === 'passed_out' ? 'Passed out' : r.outcome === 'left' ? 'Left' : 'Inactive';
+    return '<span class="od-tag off" title="' + esc(r.deactivatedBy || '') + '">' + why + '</span>';
+  }
+
+  window.frOdRender = function () {
+    var out = document.getElementById('od-results');
+    if (!ODUE.sessions.length && !ODUE.rows.length) {
+      out.innerHTML = '<div class="fm-card"><div class="fm-empty"><div class="ei">&#128197;</div>No finished session yet, and no student who left owes fees. ' +
+        'After you start a new session, last session\'s unpaid fees show here.</div></div>';
+      return;
+    }
+    var vis = odVisible();
+    var sum = function (f) { return vis.reduce(function (x, r) { return x + f(r); }, 0); };
+    var admin = isAdminUser();
+    out.innerHTML = '<div class="rpt-action-bar"><div class="rpt-total-strip">Students: <span style="color:var(--red)">' + vis.length + '</span>' +
+      ' &nbsp;&middot;&nbsp; Total: <span style="color:var(--red)">' + rs(sum(function (r) { return r.total; })) + '</span>' +
+      ' <span class="fr-muted">(fees ' + rs(sum(function (r) { return r.regular; })) + ' + transport ' + rs(sum(function (r) { return r.transport; })) + ')</span></div>' +
+      '<div style="display:flex;gap:10px">' +
+        (vis.some(function (r) { return r.isActive; }) ? '<button class="btn-secondary" type="button" id="od-remind-btn" onclick="frOdRemind()" title="A notification in the app to the parents of the students shown here who study now">&#128276; Remind parents</button>' : '') +
+        '<button class="btn-secondary" type="button" onclick="frOdExcel()">&#128196; Export Excel</button></div></div>' +
+      (vis.length ? '<div class="rpt-table-wrap"><table class="rpt-table"><thead><tr style="background:linear-gradient(135deg,#f59e0b,#d97706)">' +
+        '<th>#</th><th>Student</th><th>Session</th><th>Class then &rarr; now</th><th>Status</th><th>Contact</th>' +
+        '<th style="text-align:right">Fees</th><th style="text-align:right">Transport</th><th style="text-align:right">Total</th><th></th></tr></thead><tbody>' +
+        vis.map(function (r, i) {
+          var act = r.isActive
+            ? '<button class="btn-primary" style="font-size:11px;padding:5px 12px" type="button" onclick="frCollectOld(\'' + r.studentId + '\',\'' + esc(r.session) + '\',\'' + esc(r.classId || '') + '\')">Collect</button>'
+            : (admin ? '<button class="btn-secondary" style="font-size:11px;padding:5px 12px" type="button" onclick="frOdActivate(\'' + r.studentId + '\')">Make active</button>' : '');
+          return '<tr><td>' + (i + 1) + '</td><td><b>' + esc(r.name) + '</b><div class="fr-muted">S/O ' + esc(r.fatherName || '-') + (r.admissionNo ? ' &middot; Adm ' + esc(r.admissionNo) : '') + '</div></td>' +
+            '<td>' + esc(r.session) + (r.isCurrentSession ? '<div class="fr-muted">this session</div>' : '') + '</td><td>' + esc(r.className || '-') + (r.currentClassName && r.currentClassName !== r.className ? ' &rarr; ' + esc(r.currentClassName) : '') + '</td>' +
+            '<td>' + statusText(r) + '</td><td>' + esc(r.phone || '') + '</td>' +
+            '<td style="text-align:right" title="' + esc((r.regularMonths || []).join(', ')) + '">' + rs(r.regular) + '</td>' +
+            '<td style="text-align:right" title="' + esc((r.transportMonths || []).join(', ')) + '">' + rs(r.transport) + '</td>' +
+            '<td style="text-align:right;font-weight:900;color:var(--red)">' + rs(r.total) + '</td><td>' + act + '</td></tr>';
+        }).join('') + '</tbody></table></div>'
+        : '<div class="fm-card"><div class="fm-empty"><div class="ei">&#10003;</div>No previous session dues for this choice.</div></div>');
+  };
+
+  // a notification in the app to the parents of the students shown (who study now), about these dues
+  window.frOdRemind = function () {
+    var ids = [];
+    odVisible().forEach(function (r) { if (r.isActive && ids.indexOf(r.studentId) < 0) ids.push(r.studentId); });
+    if (!ids.length) { toast('No student shown here studies now', 'error'); return; }
+    if (!confirm('Send a notification to the parents of ' + ids.length + ' student' + (ids.length === 1 ? '' : 's') + ' about their unpaid fees of earlier sessions?\n\n' +
+      'Each parent sees the amount. Only parents who use the app get it, and a student is reminded at most once a day.')) return;
+    var b = document.getElementById('od-remind-btn');
+    if (b) { b.disabled = true; b.textContent = 'Sending...'; }
+    req('POST', API_FC + '/old-dues/remind', { studentIds: ids })
+      .then(function (res) { toast(res.message || 'Sent', res.data && !res.data.sent ? 'error' : null); })
+      .catch(function (e) { toast(e.message, 'error'); })
+      .then(function () { if (b) { b.disabled = false; b.innerHTML = '&#128276; Remind parents'; } });
+  };
+
+  window.frOdActivate = function (sid) {
+    var r = ODUE.rows.find(function (x) { return x.studentId === sid; });
+    if (!r || !confirm('Make ' + r.name + ' active again to collect the old dues?\n\n' + r.name + ' will not be charged in ' + (ODUE.current || 'this session') + ' unless you add the student to it again (Sessions page).')) return;
+    withCode(function (code) { return apiPut(API_ENDPOINTS.STUDENTS + '/' + sid, withCodeBody({ isActive: true }, code), true); })
+      .then(function () { toast(r.name + ' is active again. Tap Collect.'); return window.frOdLoad(); })
+      .catch(function (e) { toast(e.message, 'error'); });
+  };
+
+  window.frOdExcel = function () {
+    var vis = odVisible();
+    if (!vis.length) { toast('No data to export', 'error'); return; }
+    if (typeof ExcelJS === 'undefined') { toast('Excel library not loaded', 'error'); return; }
+    var wb = new ExcelJS.Workbook();
+    var ws = wb.addWorksheet('Previous session dues');
+    ws.columns = [
+      { header: '#', key: 'n', width: 5 }, { header: 'Student', key: 'stu', width: 24 }, { header: "Father's Name", key: 'fa', width: 22 },
+      { header: 'Adm No', key: 'adm', width: 10 }, { header: 'Session', key: 'ses', width: 10 }, { header: 'Class then', key: 'cls', width: 11 },
+      { header: 'Class now', key: 'now', width: 11 }, { header: 'Status', key: 'st', width: 12 }, { header: 'Contact', key: 'ph', width: 13 },
+      { header: 'Fees', key: 'reg', width: 11 }, { header: 'Fee months', key: 'rm', width: 26 }, { header: 'Transport', key: 'trn', width: 11 },
+      { header: 'Transport months', key: 'tm', width: 26 }, { header: 'Total', key: 'tot', width: 12 },
+    ];
+    vis.forEach(function (r, i) {
+      ws.addRow({ n: i + 1, stu: r.name, fa: r.fatherName, adm: r.admissionNo, ses: r.session, cls: r.className, now: r.isActive ? r.currentClassName : '',
+        st: r.isActive ? 'Studying' : (r.outcome === 'passed_out' ? 'Passed out' : r.outcome === 'left' ? 'Left' : 'Inactive'), ph: r.phone,
+        reg: r.regular, rm: (r.regularMonths || []).join(', '), trn: r.transport, tm: (r.transportMonths || []).join(', '), tot: r.total });
+    });
+    var tr = ws.addRow({ ph: 'TOTAL', reg: vis.reduce(function (x, r) { return x + r.regular; }, 0), trn: vis.reduce(function (x, r) { return x + r.transport; }, 0), tot: vis.reduce(function (x, r) { return x + r.total; }, 0) });
+    tr.font = { bold: true };
+    ws.getRow(1).font = { bold: true };
+    downloadXlsx(wb, 'Previous_Session_Dues' + (document.getElementById('od-session').value ? '_' + document.getElementById('od-session').value : '') + '.xlsx')
+      .catch(function (e) { toast('Excel export failed: ' + e.message, 'error'); });
+  };
+
+  /* ── concession report ── */
+  function buildConcessionView() {
+    var box = document.getElementById('concession-view');
+    var sesOpts = (document.getElementById('fs-session') || {}).innerHTML || '';
+    if (CREP.built) {
+      document.getElementById('cr-class').innerHTML = classOptions('All classes');
+      return;
+    }
+    CREP.built = true;
+    box.innerHTML = '<div class="fm-card"><div class="fm-card-title">&#127942; Concession report</div>' +
+      '<div class="fm-card-sub">Every concession of the session: who has it, what it is and what it takes off the session\'s fees. ' +
+      'Edit or remove needs the security code. A change only touches months nobody has paid yet.</div>' +
+      '<div class="rpt-filter-bar">' +
+        '<div class="rpt-filter-group"><label>Session</label><select id="cr-session" class="fm-select">' + sesOpts + '</select></div>' +
+        '<div class="rpt-filter-group"><label>Class</label><select id="cr-class" class="fm-select">' + classOptions('All classes') + '</select></div>' +
+        '<div class="rpt-filter-group"><label>Category</label><select id="cr-cat" class="fm-select"><option value="all">All</option>' +
+          Object.keys(CAT).map(function (k) { return '<option value="' + k + '">' + CAT[k] + '</option>'; }).join('') + '</select></div>' +
+        '<div class="rpt-filter-group"><label>On</label><select id="cr-on" class="fm-select"><option value="all">Fees and transport</option>' +
+          '<option value="regular">Fees only</option><option value="transport">Transport only</option><option value="both">Both</option></select></div>' +
+        '<div class="search-wrap fm-form-group" style="flex:2;margin-bottom:0"><label class="fm-label">Search</label><span class="search-icon">&#128269;</span>' +
+          '<input type="text" id="cr-search" class="fm-input" placeholder="Student, concession..." oninput="frCrRender()"></div>' +
+        '<button class="rpt-get-btn" id="cr-get-btn" type="button" onclick="frCrLoad()">&#128202; Show</button>' +
+      '</div></div><div id="cr-results"></div>';
+    var cur = (document.getElementById('st-session') || {}).value;
+    if (cur) document.getElementById('cr-session').value = cur;
+  }
+
+  window.frCrLoad = function () {
+    var session = document.getElementById('cr-session').value;
+    if (!session) return;
+    var q = '?session=' + encodeURIComponent(session);
+    var cv = document.getElementById('cr-class').value, cat = document.getElementById('cr-cat').value, on = document.getElementById('cr-on').value;
+    if (cv) q += '&classId=' + encodeURIComponent(cv);
+    if (cat && cat !== 'all') q += '&category=' + cat;
+    if (on && on !== 'all') q += '&appliesTo=' + on;
+    var out = document.getElementById('cr-results');
+    out.innerHTML = '<div class="fm-card"><div class="fm-empty">&#8987; Loading...</div></div>';
+    return req('GET', API_FC + '/concessions' + q).then(function (res) {
+      CREP.rows = res.data.rows || [];
+      CREP.summary = res.data.summary;
+      CREP.session = session;
+      window.frCrRender();
+    }).catch(function (e) { out.innerHTML = '<div class="fm-card"><div class="fm-empty">' + esc(e.message) + '</div></div>'; });
+  };
+
+  function crVisible() {
+    var q = (document.getElementById('cr-search').value || '').toLowerCase().trim();
+    return CREP.rows.filter(function (r) {
+      return !q || [r.name, r.fatherName, r.className, r.label, r.categoryName, r.remark].some(function (v) { return String(v || '').toLowerCase().indexOf(q) > -1; });
+    });
+  }
+  function valueText(r) { return r.type === 'percent' ? r.value + '%' : rs(r.value) + ' a month'; }
+  function onText(r) {
+    var on = r.appliesTo === 'both' ? 'Fees + transport' : r.appliesTo === 'transport' ? 'Transport' : 'Fees';
+    return on + (r.appliesTo !== 'transport' && r.feeHeads.length ? ' <span class="fr-muted">(' + esc(r.feeHeads.join(', ')) + ')</span>' : '');
+  }
+
+  window.frCrRender = function () {
+    var out = document.getElementById('cr-results');
+    var vis = crVisible();
+    var canEdit = isAdminUser() && !(typeof window.sessionPosition === 'function' && window.sessionPosition(CREP.session) === 'past');
+    var total = vis.reduce(function (x, r) { return x + r.off; }, 0);
+    var students = {};
+    vis.forEach(function (r) { students[r.studentId] = 1; });
+    out.innerHTML = '<div class="rpt-action-bar"><div class="rpt-total-strip">Concessions: <span style="color:#b45309">' + vis.length + '</span>' +
+      ' &nbsp;&middot;&nbsp; Students: <span style="color:#b45309">' + Object.keys(students).length + '</span>' +
+      ' &nbsp;&middot;&nbsp; Off this session: <span style="color:#b45309">' + rs(total) + '</span></div>' +
+      '<div style="display:flex;gap:10px"><button class="btn-secondary" type="button" onclick="frCrExcel()">&#128196; Export Excel</button></div></div>' +
+      (vis.length ? '<div class="rpt-table-wrap"><table class="rpt-table"><thead><tr style="background:linear-gradient(135deg,#f59e0b,#b45309)">' +
+        '<th>#</th><th>Student</th><th>Class</th><th>Concession</th><th>How much</th><th>On</th><th style="text-align:right">Off this session</th><th>Given</th><th></th></tr></thead><tbody>' +
+        vis.map(function (r, i) {
+          return '<tr><td>' + (i + 1) + '</td><td><b>' + esc(r.name) + '</b>' + (r.isActive ? '' : ' <span class="od-tag off">Inactive</span>') +
+            '<div class="fr-muted">S/O ' + esc(r.fatherName || '-') + '</div></td><td>' + esc(r.className || '-') + '</td>' +
+            '<td><b>' + esc(r.label) + '</b><div class="fr-muted">' + esc(r.categoryName) + (r.remark ? ' &middot; ' + esc(r.remark) : '') + '</div></td>' +
+            '<td>' + valueText(r) + '</td><td>' + onText(r) + '</td>' +
+            '<td style="text-align:right;font-weight:900">' + rs(r.off) + '</td>' +
+            '<td class="fr-muted">' + esc(r.grantedBy || '') + (r.createdAt ? '<br>' + esc(new Date(r.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })) : '') + '</td>' +
+            '<td class="cr-actions">' + (canEdit ? '<button type="button" class="cr-edit" onclick="frCrEdit(\'' + r.concessionId + '\')">Edit</button>' +
+              '<button type="button" class="cr-del" onclick="frCrRemove(\'' + r.concessionId + '\')">Remove</button>' : '') + '</td></tr>';
+        }).join('') + '</tbody></table></div>'
+        : '<div class="fm-card"><div class="fm-empty"><div class="ei">&#127942;</div>No concessions for this choice.</div></div>');
+  };
+
+  window.frCrRemove = function (cid) {
+    if (typeof window.removeConcession === 'function') window.removeConcession(cid, function () { return window.frCrLoad(); });
+  };
+
+  window.frCrEdit = function (cid) {
+    var r = CREP.rows.find(function (x) { return x.concessionId === cid; });
+    if (!r) return;
+    var ov = document.createElement('div');
+    ov.id = 'cr-edit-overlay';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:9000;background:rgba(17,24,39,.55);display:flex;align-items:center;justify-content:center;padding:20px';
+    var opt = function (v, t, cur) { return '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + t + '</option>'; };
+    ov.innerHTML = '<div style="background:#fff;border-radius:16px;max-width:420px;width:100%;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.3)">' +
+      '<div style="font-weight:900;font-size:16px;margin-bottom:4px">Edit concession</div>' +
+      '<div class="fr-muted" style="margin-bottom:12px">' + esc(r.name) + ' &middot; ' + esc(r.className) + ' &middot; ' + esc(CREP.session) + '</div>' +
+      '<label class="fm-label">Name</label><input class="fm-input" id="cre-label" value="' + esc(r.label) + '" style="margin-bottom:8px">' +
+      '<label class="fm-label">Category</label><select class="fm-select" id="cre-cat" style="margin-bottom:8px">' +
+        Object.keys(CAT).map(function (k) { return opt(k, CAT[k], r.category); }).join('') + '</select>' +
+      '<div style="display:flex;gap:8px"><div style="flex:1"><label class="fm-label">Type</label><select class="fm-select" id="cre-type">' +
+        opt('percent', 'Percent (%)', r.type) + opt('flat', 'Rupees a month', r.type) + '</select></div>' +
+        '<div style="flex:1"><label class="fm-label">Value</label><input class="fm-input" id="cre-value" type="number" min="1" value="' + r.value + '"></div></div>' +
+      '<label class="fm-label" style="margin-top:8px">On</label><select class="fm-select" id="cre-on" style="margin-bottom:8px">' +
+        opt('regular', 'Fees', r.appliesTo) + opt('transport', 'Transport', r.appliesTo) + opt('both', 'Fees + transport', r.appliesTo) + '</select>' +
+      '<label class="fm-label">Remark</label><input class="fm-input" id="cre-remark" value="' + esc(r.remark || '') + '" style="margin-bottom:14px">' +
+      '<div style="display:flex;gap:10px"><button type="button" class="btn-secondary" style="flex:1" onclick="document.getElementById(\'cr-edit-overlay\').remove()">Cancel</button>' +
+      '<button type="button" class="btn-primary" style="flex:1" id="cre-save">Save</button></div></div>';
+    document.body.appendChild(ov);
+    document.getElementById('cre-save').onclick = function () {
+      var body = {
+        label: document.getElementById('cre-label').value.trim(),
+        category: document.getElementById('cre-cat').value,
+        type: document.getElementById('cre-type').value,
+        value: Number(document.getElementById('cre-value').value),
+        appliesTo: document.getElementById('cre-on').value,
+        remark: document.getElementById('cre-remark').value.trim(),
+      };
+      if (!body.label) { toast('Enter a name', 'error'); return; }
+      if (!(body.value > 0) || (body.type === 'percent' && body.value > 100)) { toast('Enter a valid value', 'error'); return; }
+      var btn = this;
+      setLoading(btn, true);
+      withCode(function (code) { return apiPut(API_FEE_CONCESSIONS + '/' + cid, withCodeBody(body, code), true); })
+        .then(function () { toast('Concession updated'); ov.remove(); window.feeStatusDirty = true; return window.frCrLoad(); })
+        .catch(function (e) { toast(e.message, 'error'); setLoading(btn, false); btn.innerHTML = 'Save'; });
+    };
+  };
+
+  window.frCrExcel = function () {
+    var vis = crVisible();
+    if (!vis.length) { toast('No data to export', 'error'); return; }
+    if (typeof ExcelJS === 'undefined') { toast('Excel library not loaded', 'error'); return; }
+    var wb = new ExcelJS.Workbook();
+    var ws = wb.addWorksheet('Concessions ' + CREP.session);
+    ws.columns = [
+      { header: '#', key: 'n', width: 5 }, { header: 'Student', key: 'stu', width: 24 }, { header: "Father's Name", key: 'fa', width: 22 },
+      { header: 'Class', key: 'cls', width: 10 }, { header: 'Concession', key: 'lab', width: 24 }, { header: 'Category', key: 'cat', width: 14 },
+      { header: 'How much', key: 'val', width: 16 }, { header: 'On', key: 'on', width: 18 }, { header: 'Fee heads', key: 'fh', width: 22 },
+      { header: 'Off this session', key: 'off', width: 15 }, { header: 'Given by', key: 'by', width: 14 }, { header: 'Remark', key: 'rm', width: 26 },
+    ];
+    vis.forEach(function (r, i) {
+      ws.addRow({ n: i + 1, stu: r.name + (r.isActive ? '' : ' (inactive)'), fa: r.fatherName, cls: r.className, lab: r.label, cat: r.categoryName,
+        val: r.type === 'percent' ? r.value + '%' : 'Rs.' + r.value + ' a month',
+        on: r.appliesTo === 'both' ? 'Fees + transport' : r.appliesTo === 'transport' ? 'Transport' : 'Fees',
+        fh: r.appliesTo === 'transport' ? '' : (r.feeHeads.length ? r.feeHeads.join(', ') : 'All'), off: r.off, by: r.grantedBy, rm: r.remark });
+    });
+    var tr = ws.addRow({ fh: 'TOTAL', off: vis.reduce(function (x, r) { return x + r.off; }, 0) });
+    tr.font = { bold: true };
+    ws.getRow(1).font = { bold: true };
+    downloadXlsx(wb, 'Concession_Report_' + CREP.session + '.xlsx').catch(function (e) { toast('Excel export failed: ' + e.message, 'error'); });
+  };
+
   /* ═══════════════════════ Tab 8: History ═══════════════════════ */
   // Every fee change, newest first: who did it, when, what changed. School admin only (the server checks too).
 
@@ -1450,6 +1860,7 @@
     receipt: ['Receipt cancelled', 'h-red'], waiver: ['Waiver', 'h-amber'], feeSetup: ['Fee setup', 'h-indigo'],
     feeHead: ['Fee head', 'h-indigo'], concession: ['Concession', 'h-amber'], otherDue: ['Other due', 'h-teal'],
     notice: ['Fee notice', 'h-teal'], transport: ['Transport', 'h-orange'], security: ['Security code', 'h-grey'],
+    session: ['Session', 'h-indigo'], student: ['Student', 'h-teal'],
   };
   function ymdIST(ms) { return new Date(ms + 330 * 60000).toISOString().slice(0, 10); }
 
@@ -1666,6 +2077,12 @@
     '.fr-dlg{background:#fff;border-radius:16px;max-width:400px;width:100%;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.3)}.fr-dlg-t{font-weight:900;font-size:16px;margin-bottom:6px}' +
     '.fr-dlg-s{font-size:12.5px;color:var(--text3);margin-bottom:12px;line-height:1.5}.fr-dlg-b{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}' +
     '.fr-chart-btn{background:linear-gradient(135deg,#4f46e5,#7c3aed)!important;color:#fff!important}' +
+    '.fr-def{display:inline-block;vertical-align:middle;margin-left:6px;background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;border-radius:999px;padding:1px 8px;font-size:10.5px;font-weight:800;letter-spacing:.02em}' +
+    '.fr-prev{margin-top:14px;border:1.5px solid var(--border);border-radius:12px;padding:10px 12px;background:#f8fafc}' +
+    '.fr-prev-title{font-size:13px;font-weight:900;color:#334155;margin-bottom:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}' +
+    '.fr-prev-row{display:grid;grid-template-columns:1.4fr 1.4fr .6fr;gap:10px;align-items:start;padding:7px 0;border-top:1px solid #e2e8f0;font-size:12px}' +
+    '.fr-prev-row a{font-weight:800;color:#4338ca;text-decoration:none}.fr-prev-amt{font-family:monospace;font-weight:800;text-align:right}' +
+    '@media (max-width:600px){.fr-prev-row{grid-template-columns:1fr 1fr}.fr-prev-amt{text-align:left}}' +
     '.fr-cx{margin-top:14px;border:1.5px dashed #fca5a5;border-radius:12px;padding:10px 12px;background:#fffafa}' +
     '.fr-cx-title{font-size:13px;font-weight:900;color:#b91c1c;margin-bottom:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}' +
     '.fr-cx-n{background:#fee2e2;color:#b91c1c;border-radius:999px;padding:1px 8px;font-size:11px}' +

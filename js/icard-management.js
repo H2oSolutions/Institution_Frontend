@@ -1208,7 +1208,18 @@ function buildOrderPayload() {
   };
 }
 
+// Before an order or a print: a popup when some chosen students have fees unpaid (js/dues-check.js)
+function confirmFeesFirst(what) {
+  if (!window.HSDues) return Promise.resolve(true);
+  return window.HSDues.confirmBefore(Object.keys(S.selected), what);
+}
+
 function initiatePayment() {
+  if (selectedCount() === 0) { showToast('No students selected', 'error'); return; }
+  confirmFeesFirst('place the order').then(function (go) { if (go) placeOrderNow(); });
+}
+
+function placeOrderNow() {
   var btn = document.getElementById('payBtn');
   if (selectedCount() === 0) { showToast('No students selected', 'error'); return; }
   
@@ -1554,6 +1565,14 @@ async function downloadSampleProof() {
 //  PRINT / PDF GENERATION
 // ════════════════════════════════════════════════════════════════════
 function printCards() {
+  if (selectedCount() === 0) {
+    showToast('No students selected to print.', 'error');
+    return;
+  }
+  confirmFeesFirst('print the ID cards').then(function (go) { if (go) printCardsNow(); });
+}
+
+function printCardsNow() {
   var selectedArr = Object.values(S.selected);
   if (selectedArr.length === 0) {
     showToast('No students selected to print.', 'error');
