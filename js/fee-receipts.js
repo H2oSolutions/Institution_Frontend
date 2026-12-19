@@ -825,7 +825,10 @@
     var s = r.snapshot || {};
     var T = r.totals || {};
     var isT = r.type === 'transport';
-    var catLabel = { previous: 'Previous due', current: 'Current month', upcoming: 'Advance' };
+    // "Previous due" = money LEFT on a month that an earlier receipt already part-paid (CEO, Dec 19).
+    // An old month nobody paid anything for is just that month - no "Previous due" tag.
+    var isPrevDue = function (l) { return l.category !== 'upcoming' && (l.paidBefore || 0) > 0; };
+    var tagOf2 = function (l) { return isPrevDue(l) ? 'Previous due' : l.category === 'current' ? 'This month' : l.category === 'upcoming' ? 'Advance' : ''; };
     var rows = (r.lines || []).map(function (l, i) {
       var heads = (l.heads || []).map(function (h) { return esc(h.name); }).join(', ');
       var notes = [];
@@ -833,13 +836,15 @@
       if (l.lateFee) notes.push('+ Late fee ' + inr(l.lateFee));
       if (l.waiver) notes.push('&minus; Waiver ' + inr(l.waiver));
       if (l.balanceAfter > 0) notes.push('<span style="color:#dc2626;font-weight:800">' + inr(l.balanceAfter) + ' still due</span>');
-      return '<tr><td class="c-sn">' + (i + 1) + '</td><td><b>' + esc(l.monthName) + ' ' + (l.year || '') + '</b> <span class="cat">' + catLabel[l.category] + '</span>' +
+      return '<tr><td class="c-sn">' + (i + 1) + '</td><td><b>' + esc(l.monthName) + ' ' + (l.year || '') + '</b> <span class="cat">' + tagOf2(l) + '</span>' +
         (heads ? '<div class="sub">' + heads + '</div>' : '') + (notes.length ? '<div class="sub">' + notes.join(' &middot; ') + '</div>' : '') + '</td>' +
         '<td class="c-amt">' + inr(l.dueNow) + '</td><td class="c-amt">' + inr(l.paid) + '</td></tr>';
     }).join('');
     var tot = '';
-    if (T.previousDue) tot += '<tr><td>Previous Due</td><td>' + inr(T.previousDue) + '</td></tr>';
-    if (T.currentDue) tot += '<tr><td>Current Due</td><td>' + inr(T.currentDue) + '</td></tr>';
+    var prevDueAmt = (r.lines || []).filter(isPrevDue).reduce(function (s2, l) { return s2 + (l.dueNow || 0); }, 0);
+    var monthsAmt = (T.totalDues || 0) - prevDueAmt - (T.upcoming || 0);
+    if (prevDueAmt) tot += '<tr><td>Previous Due</td><td>' + inr(prevDueAmt) + '</td></tr>';
+    if (monthsAmt) tot += '<tr><td>Months</td><td>' + inr(monthsAmt) + '</td></tr>';
     if (T.upcoming) tot += '<tr><td>Advance (upcoming)</td><td>' + inr(T.upcoming) + '</td></tr>';
     tot += '<tr><td>Total Dues</td><td>' + inr(T.totalDues) + '</td></tr>';
     if (T.waiver) tot += '<tr><td>Waiver</td><td>&minus; ' + inr(T.waiver) + '</td></tr>';
