@@ -175,6 +175,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand);b
 
 <div class="wrap">
   <div class="tabs" id="tabs">
+    <button type="button" class="tab" data-tab="settings">&#127979; School details</button>
     <button type="button" class="tab on" data-tab="prizes">&#127941; Prizes</button>
     <button type="button" class="tab" data-tab="certs">&#128220; Certificates</button>
     <button type="button" class="tab" data-tab="tc">&#127891; TC</button>
@@ -301,6 +302,40 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand);b
       </div>
       <div class="sub">Every certificate ever printed, with its number. Reprint gives exactly the same certificate. A cancelled number is never used again.</div>
       <div id="r-list"><div class="empty">Loading…</div></div>
+    </div>
+  </section>
+
+  <!-- SCHOOL DETAILS (what prints on every certificate) -->
+  <section id="tab-settings" hidden>
+    <div class="card">
+      <h2>School details on certificates</h2>
+      <div class="sub">This is what prints at the top of every certificate, TC and CC. Type it the way you want it &mdash; it does not change the school's registered details. Certificates already issued keep the details they were printed with.</div>
+      <div class="grid">
+        <div style="grid-column:1/-1"><label for="st-name">School name</label><input id="st-name" maxlength="120"></div>
+        <div style="grid-column:1/-1"><label for="st-address">Address</label><input id="st-address" maxlength="250" placeholder="e.g. Main Road, Haldwani, Uttarakhand - 263139"></div>
+        <div><label for="st-phone">Phone</label><input id="st-phone" maxlength="60" placeholder="e.g. 9876543210, 05946-123456"></div>
+        <div><label for="st-email">Email</label><input id="st-email" maxlength="120" placeholder="e.g. office@school.in"></div>
+        <div><label for="st-website">Website (optional)</label><input id="st-website" maxlength="120" placeholder="e.g. www.school.in"></div>
+        <div><label for="st-affil">Affiliation / Reg. No. (optional)</label><input id="st-affil" maxlength="150" placeholder="e.g. Affiliated to CBSE, No. 3530123"></div>
+        <div style="align-self:end"><label class="row" style="text-transform:none;letter-spacing:0;font-size:13px;color:var(--text2)"><input type="checkbox" id="st-logo" style="width:auto"> Show the school logo</label></div>
+      </div>
+      <h2 style="margin-top:18px">Signature lines</h2>
+      <div class="sub">The names under the signature lines.</div>
+      <div class="grid">
+        <div><label for="sg-c1">Certificates &mdash; left</label><input id="sg-c1" maxlength="40"></div>
+        <div><label for="sg-c2">Certificates &mdash; right</label><input id="sg-c2" maxlength="40"></div>
+        <div><label for="sg-t1">TC &mdash; left</label><input id="sg-t1" maxlength="40"></div>
+        <div><label for="sg-t2">TC &mdash; middle</label><input id="sg-t2" maxlength="40"></div>
+        <div><label for="sg-t3">TC &mdash; right</label><input id="sg-t3" maxlength="40"></div>
+        <div><label for="sg-k1">CC &mdash; left</label><input id="sg-k1" maxlength="40"></div>
+        <div><label for="sg-k2">CC &mdash; right</label><input id="sg-k2" maxlength="40"></div>
+      </div>
+      <div class="row" style="margin-top:14px"><button type="button" class="btn" id="st-save">Save details</button><button type="button" class="btn sec" id="st-reset">Use registered details</button><span class="muted" id="st-info"></span></div>
+    </div>
+    <div class="card">
+      <h2>Preview</h2>
+      <div class="sub">Changes show here as you type.</div>
+      <div class="designs" id="st-preview"></div>
     </div>
   </section>
 </div>

@@ -285,14 +285,25 @@
 
   /* ───────────────────────── printing ───────────────────────── */
 
-  function schoolHead() {
-    var I = (S.meta && S.meta.institution) || {};
-    return { name: I.name || '', addr: [I.address, I.phone ? 'Ph: ' + I.phone : '', I.email].filter(Boolean).join(' · '), logo: I.logo };
+  // header: the details saved on the certificate when it was issued, else today's school details
+  function schoolHead(c) {
+    var I = (c && c.details && c.details.school) || (S.meta && S.meta.institution) || {};
+    var line2 = [I.phone ? 'Ph: ' + I.phone : '', I.email, I.website].filter(Boolean).join(' · ');
+    return { name: I.name || '', addr: I.address || '', addr2: line2, affiliation: I.affiliation || '', logo: I.logo };
+  }
+  function signsOf(c, group) {
+    var sv = c && c.details && Array.isArray(c.details.signs) ? c.details.signs : null;
+    var base = (S.meta && S.meta.signs && S.meta.signs[group]) || { cert: ['Class Teacher', 'Principal'], tc: ['Prepared by', 'Checked by', 'Principal'], cc: ['Class Teacher', 'Principal'] }[group];
+    return base.map(function (d, i) { return sv && sv[i] != null ? sv[i] : d; });
+  }
+  function addrHtml(H) {
+    return (H.affiliation ? '<div class="addr" style="font-weight:700">' + esc(H.affiliation) + '</div>' : '') +
+      (H.addr ? '<div class="addr">' + esc(H.addr) + '</div>' : '') + (H.addr2 ? '<div class="addr">' + esc(H.addr2) + '</div>' : '');
   }
   var TITLES = { merit: 'Certificate of Merit', prize: 'Certificate of Achievement', participation: 'Certificate of Participation' };
   var POS_WORD = { '1st': 'FIRST', '2nd': 'SECOND', '3rd': 'THIRD' };
   function certPage(c) {
-    var d = c.details || {}, H = schoolHead();
+    var d = c.details || {}, H = schoolHead(c), SG = signsOf(c, 'cert');
     var pos = d.position ? (POS_WORD[d.position] ? '<b>' + POS_WORD[d.position] + '</b> position' : '<b>' + esc(d.position) + '</b>') : '';
     var where = '<b>' + esc(d.event) + '</b>' + (d.level ? ' (' + esc(d.level) + ' level)' : '') + (d.date ? ' held on <b>' + day(d.date) + '</b>' : '');
     var line = c.type === 'participation' ? 'has participated in ' + where
@@ -300,22 +311,22 @@
         : 'is awarded this certificate of merit ' + (pos ? 'for securing ' + pos + ' ' : '') + 'in ' + where;
     return '<div class="pg cert d-' + esc(d.design || 'classic') + '"><div class="fr"><span class="corner c1"></span><span class="corner c2"></span><span class="corner c3"></span><span class="corner c4"></span><div class="in">' +
       (H.logo ? '<img class="logo" src="' + esc(H.logo) + '" alt="">' : '') +
-      '<div class="school">' + esc(H.name) + '</div><div class="addr">' + esc(H.addr) + '</div>' +
+      '<div class="school">' + esc(H.name) + '</div>' + addrHtml(H) +
       '<div class="title">' + TITLES[c.type] + '</div><div class="ribbon">Session ' + esc(d.session || '') + '</div>' +
       '<div class="intro">This is to certify that</div><div class="name">' + esc(d.name) + '</div>' +
       '<div class="meta">S/O / D/O <b>' + esc(d.fatherName || '-') + '</b>' + (d.className ? ' &nbsp;·&nbsp; Class <b>' + esc(d.className) + '</b>' : '') + '</div>' +
       '<div class="body">' + line + '.' + (d.text ? '<br>' + esc(d.text) : '') + '</div>' +
-      '<div class="foot"><div class="sig">Class Teacher</div><div class="serial">Certificate No. ' + esc(c.serialNo) + '<br>Issued on ' + day(c.issuedAt) + '</div><div class="sig">Principal</div></div>' +
+      '<div class="foot"><div class="sig">' + esc(SG[0]) + '</div><div class="serial">Certificate No. ' + esc(c.serialNo) + '<br>Issued on ' + day(c.issuedAt) + '</div><div class="sig">' + esc(SG[1]) + '</div></div>' +
       '</div><div class="seal">&#9733;</div>' + (c.status === 'cancelled' ? '<div class="wm">CANCELLED</div>' : '') + '</div></div>';
   }
   function initials(n) { return String(n || '').split(/\s+/).filter(Boolean).slice(0, 3).map(function (w) { return w[0].toUpperCase(); }).join(''); }
   function docHead(title, c) {
-    var H = schoolHead();
-    return '<div class="head">' + (H.logo ? '<img src="' + esc(H.logo) + '" alt="">' : '') + '<div class="s"><div class="school">' + esc(H.name) + '</div><div class="addr">' + esc(H.addr) + '</div></div>' +
+    var H = schoolHead(c);
+    return '<div class="head">' + (H.logo ? '<img src="' + esc(H.logo) + '" alt="">' : '') + '<div class="s"><div class="school">' + esc(H.name) + '</div>' + addrHtml(H) + '</div>' +
       (H.logo ? '<div style="width:22mm"></div>' : '') + '</div><div class="dtitle">' + title + '</div>';
   }
   function tcPage(c) {
-    var d = c.details || {};
+    var d = c.details || {}, SG = signsOf(c, 'tc');
     var rows = [
       ['Name of the student', d.name], ["Father's name", d.fatherName], ["Mother's name", d.motherName],
       ['Date of birth', day(d.dateOfBirth)], ['Admission number', d.admissionNo], ['Date of admission', day(d.admittedOn)],
@@ -323,15 +334,15 @@
       ['Whether qualified for promotion to higher class', d.promotedTo], ['Fees paid up to', d.feesPaidUpTo],
       ['Date of leaving the school', day(d.leavingDate)], ['Reason for leaving', d.reason], ['General conduct', d.conduct], ['Any other remarks', d.remarks],
     ];
-    return '<div class="pg doc d-' + esc(d.design || 'classic') + '"><div class="fr"><div class="crest">' + esc(initials(schoolHead().name)) + '</div>' + docHead('TRANSFER CERTIFICATE' + (d.duplicate ? ' (DUPLICATE)' : ''), c) +
+    return '<div class="pg doc d-' + esc(d.design || 'classic') + '"><div class="fr"><div class="crest">' + esc(initials(schoolHead(c).name)) + '</div>' + docHead('TRANSFER CERTIFICATE' + (d.duplicate ? ' (DUPLICATE)' : ''), c) +
       '<div class="nos"><span>TC No.: <b>' + esc(c.serialNo) + '</b></span><span>Admission No.: <b>' + esc(d.admissionNo || '-') + '</b></span></div>' +
       '<table>' + rows.map(function (r, i) { return '<tr><td class="n">' + (i + 1) + '.</td><td class="k">' + r[0] + '</td><td class="v">' + esc(r[1] || '—') + '</td></tr>'; }).join('') + '</table>' +
       '<div class="date">Date of issue: <b>' + day(c.issuedAt) + '</b></div>' +
-      '<div class="signs"><div>Prepared by</div><div>Checked by</div><div>Principal<br><span style="font-weight:500;font-size:9pt">(with seal)</span></div></div>' +
+      '<div class="signs"><div>' + esc(SG[0]) + '</div><div>' + esc(SG[1]) + '</div><div>' + esc(SG[2]) + '<br><span style="font-weight:500;font-size:9pt">(with seal)</span></div></div>' +
       (c.status === 'cancelled' ? '<div class="wm">CANCELLED</div>' : d.duplicate ? '<div class="wm" style="color:rgba(30,41,59,.08)">DUPLICATE</div>' : '') + '</div></div>';
   }
   function ccPage(c) {
-    var d = c.details || {}, H = schoolHead();
+    var d = c.details || {}, H = schoolHead(c), SG = signsOf(c, 'cc');
     return '<div class="pg doc d-' + esc(d.design || 'classic') + '"><div class="fr"><div class="crest">' + esc(initials(H.name)) + '</div>' + docHead('CHARACTER CERTIFICATE', c) +
       '<div class="nos"><span>CC No.: <b>' + esc(c.serialNo) + '</b></span><span>Admission No.: <b>' + esc(d.admissionNo || '-') + '</b></span></div>' +
       '<div class="para">This is to certify that <b>' + esc(d.name) + '</b>, son / daughter of <b>' + esc(d.fatherName || '-') + '</b>, ' +
@@ -340,7 +351,7 @@
       (d.remarks ? ' ' + esc(d.remarks) + '.' : '') + '</div>' +
       '<div class="para">We wish the student every success in life.</div>' +
       '<div class="date">Date of issue: <b>' + day(c.issuedAt) + '</b></div>' +
-      '<div class="signs"><div>Class Teacher</div><div style="border:none"></div><div>Principal<br><span style="font-weight:500;font-size:9pt">(with seal)</span></div></div>' +
+      '<div class="signs"><div>' + esc(SG[0]) + '</div><div style="border:none"></div><div>' + esc(SG[1]) + '<br><span style="font-weight:500;font-size:9pt">(with seal)</span></div></div>' +
       (c.status === 'cancelled' ? '<div class="wm">CANCELLED</div>' : '') + '</div></div>';
   }
   function printDocs(list) {
@@ -378,15 +389,63 @@
       };
     });
   }
+  /* ───────────────────────── school details tab ───────────────────────── */
+  var SET_IDS = { name: 'st-name', address: 'st-address', phone: 'st-phone', email: 'st-email', website: 'st-website', affiliation: 'st-affil' };
+  function fillSettings(P) {
+    Object.keys(SET_IDS).forEach(function (k) { $(SET_IDS[k]).value = (P.school && P.school[k]) || ''; });
+    $('st-logo').checked = !(P.school && P.school.showLogo === false);
+    var sg = P.signs || {};
+    ['sg-c1', 'sg-c2'].forEach(function (id, i) { $(id).value = (sg.cert || [])[i] || ''; });
+    ['sg-t1', 'sg-t2', 'sg-t3'].forEach(function (id, i) { $(id).value = (sg.tc || [])[i] || ''; });
+    ['sg-k1', 'sg-k2'].forEach(function (id, i) { $(id).value = (sg.cc || [])[i] || ''; });
+    $('st-info').textContent = P.updatedAt ? 'Last saved ' + day(P.updatedAt) + (P.updatedBy ? ' by ' + P.updatedBy : '') : 'Not saved yet: the registered details are used.';
+    renderSettingsPreview();
+  }
+  function settingsForm() {
+    var school = {}; Object.keys(SET_IDS).forEach(function (k) { school[k] = $(SET_IDS[k]).value.trim(); });
+    school.showLogo = $('st-logo').checked;
+    return { school: school, signs: {
+      cert: [$('sg-c1').value.trim(), $('sg-c2').value.trim()],
+      tc: [$('sg-t1').value.trim(), $('sg-t2').value.trim(), $('sg-t3').value.trim()],
+      cc: [$('sg-k1').value.trim(), $('sg-k2').value.trim()] } };
+  }
+  function renderSettingsPreview() {
+    var f = settingsForm(), box = $('st-preview'); if (!box) return;
+    var logo = S.meta && S.meta.logoAvailable ? S.meta.logoAvailable : (S.meta && S.meta.institution && S.meta.institution.logo);
+    var school = Object.assign({}, f.school, { logo: f.school.showLogo ? logo || null : null });
+    var mk = function (type, signs, w, pw, ph, html) {
+      var k = w / pw;
+      return '<div class="dz on" style="cursor:default"><div class="mini" style="width:' + w + 'px;height:' + Math.round(ph * k) + 'px"><div style="transform:scale(' + k + ');width:' + pw + 'px">' + html + '</div></div>' + type + '</div>';
+    };
+    var c1 = sample('prize', S.design.cert); c1.details.school = school; c1.details.signs = f.signs.cert;
+    var c2 = sample('tc', S.design.tc); c2.details.school = school; c2.details.signs = f.signs.tc;
+    var c3 = sample('cc', S.design.cc); c3.details.school = school; c3.details.signs = f.signs.cc;
+    box.innerHTML = mk('Certificate', f.signs.cert, 300, 1123, 794, certPage(c1)) + mk('TC', f.signs.tc, 200, 794, 1123, tcPage(c2)) + mk('CC', f.signs.cc, 200, 794, 1123, ccPage(c3));
+  }
+  function loadSettings() {
+    return req('GET', API + '/settings').then(function (j) { S.settings = j.data; fillSettings(j.data); }).catch(function (e) { toast(e.message, true); });
+  }
+  function saveSettings() {
+    var f = settingsForm();
+    if (!f.school.name) { toast('Enter the school name', true); return; }
+    var b = $('st-save'); b.disabled = true;
+    req('PUT', API + '/settings', f).then(function (j) {
+      toast(j.message); S.settings = j.data;
+      S.meta.institution = j.data.school; S.meta.signs = j.data.signs;   // new certificates + previews use them now
+      fillSettings(j.data); renderPickers();
+    }).catch(function (e) { toast(e.message, true); }).then(function () { b.disabled = false; });
+  }
+
   function renderPickers() { renderPicker('d-cert', 'cert'); renderPicker('d-tc', 'tc'); renderPicker('d-cc', 'cc'); $('p-design').value = S.design.cert; }
 
   /* ───────────────────────── start ───────────────────────── */
 
   function showTab(name) {
     Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (t) { t.classList.toggle('on', t.getAttribute('data-tab') === name); });
-    ['prizes', 'certs', 'tc', 'cc', 'register'].forEach(function (n) { $('tab-' + n).hidden = n !== name; });
+    ['prizes', 'certs', 'tc', 'cc', 'register', 'settings'].forEach(function (n) { $('tab-' + n).hidden = n !== name; });
     if (name === 'register') loadRegister();
     if (name === 'prizes') loadPrizes();
+    if (name === 'settings') loadSettings();
   }
 
   if (typeof checkAuth === 'function' && !checkAuth()) return;
@@ -399,6 +458,13 @@
   $('t-class').onchange = function () { studentSelect('t'); }; $('t-inactive').onchange = function () { studentSelect('t'); }; $('t-student').onchange = fillTC; $('t-go').onclick = function () { issueTC(false); };
   $('k-class').onchange = function () { studentSelect('k'); }; $('k-inactive').onchange = function () { studentSelect('k'); }; $('k-student').onchange = fillCC; $('k-go').onclick = issueCC;
   $('r-type').onchange = loadRegister;
+  $('st-save').onclick = saveSettings;
+  $('st-reset').onclick = function () {
+    var R = S.settings && S.settings.registered; if (!R) return;
+    fillSettings({ school: R, signs: { cert: ['Class Teacher', 'Principal'], tc: ['Prepared by', 'Checked by', 'Principal'], cc: ['Class Teacher', 'Principal'] }, updatedAt: S.settings.updatedAt, updatedBy: S.settings.updatedBy });
+    toast('Registered details filled in. Click Save to use them.');
+  };
+  Array.prototype.forEach.call(document.querySelectorAll('#tab-settings input'), function (el) { el.addEventListener('input', renderSettingsPreview); el.addEventListener('change', renderSettingsPreview); });
   $('p-design').onchange = function () { setDesign('cert', $('p-design').value); renderPicker('d-cert', 'cert'); };
   $('r-search').oninput = function () { clearTimeout(searchTimer); searchTimer = setTimeout(loadRegister, 300); };
 
@@ -408,6 +474,8 @@
     ['p-class', 'c-class', 't-class', 'k-class'].forEach(function (id) { classOptions($(id), false); });
     classOptions($('p-filter'), true);
     renderPickers();
-    loadPrizes();
+    // First visit: ask the school to set the details that print on certificates.
+    if (!j.data.settingsSaved) { showTab('settings'); toast('First, check the school details that print on certificates, TC and CC, then Save.'); }
+    else loadPrizes();
   }).catch(function (e) { toast(e.message, true); });
 })();
