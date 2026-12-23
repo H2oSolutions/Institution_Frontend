@@ -188,14 +188,30 @@
       if (wv > room) out.errors.push('Waiver ' + rs(wv) + ' is more than everything on this receipt ' + rs(room));
       else {
         var leftW = wv;
-        lines.filter(function (l) { return l.monthIndex === out.waiverMonth; })
-          .concat(lines.filter(function (l) { return l.monthIndex !== out.waiverMonth; }).sort(function (a, b) { return b.m.order - a.m.order; }))
-          .forEach(function (l) {
-            if (leftW <= 0) return;
-            l.waiver = Math.min(leftW, l.dueNow);
-            l.dueNow -= l.waiver;
-            leftW -= l.waiver;
+        // amount not typed = pay everything left, so the receipt clears all
+        var recv = S.touched ? wholeRupees(S.amountStr) : Infinity;
+        if (isNaN(recv)) recv = 0;
+        if (wv + recv >= room) {
+          // clears everything: chosen month first, then the other months latest first
+          lines.filter(function (l) { return l.monthIndex === out.waiverMonth; })
+            .concat(lines.filter(function (l) { return l.monthIndex !== out.waiverMonth; }).sort(function (a, b) { return b.m.order - a.m.order; }))
+            .forEach(function (l) {
+              if (leftW <= 0) return;
+              l.waiver = Math.min(leftW, l.dueNow);
+              l.dueNow -= l.waiver;
+              leftW -= l.waiver;
+            });
+        } else {
+          // something stays unpaid: money on the oldest months, waiver on the next, the rest on the newest
+          // month (same rule as the server's planDesk)
+          var money = recv;
+          lines.forEach(function (l) {
+            var byMoney = Math.min(money, l.dueNow);
+            money -= byMoney;
+            if (leftW > 0 && byMoney < l.dueNow) { l.waiver = Math.min(leftW, l.dueNow - byMoney); leftW -= l.waiver; }
           });
+          lines.forEach(function (l) { l.dueNow -= l.waiver; });
+        }
       }
     }
 
@@ -1273,7 +1289,7 @@
       // same shape the existing table / Excel / PDF / app-reminder code reads
       window.duesData = (res.data.rows || []).map(function (d) {
         return {
-          studentId: d.studentId, name: d.name, rollNo: d.rollNo, fatherName: d.fatherName, phone: d.phone,
+          studentId: d.studentId, name: d.name, rollNo: d.rollNo, fatherName: d.fatherName, phone: d.phone, whatsapp: d.whatsapp || '',
           class: { _id: d.classId, className: d.className },
           transport: d.routeName ? { routeName: d.routeName, from: d.routeFrom || '', to: d.routeTo || '' } : null,
           calculatedRegDue: d.regularDue, calculatedTrnDue: d.transportDue, calculatedTotalDue: d.totalDue,
@@ -1281,10 +1297,38 @@
         };
       });
       duesData = window.duesData;
+      window.duesMeta = { session: res.data.session || session, startMonth: res.data.range ? res.data.range.startMonth : 3, schoolName: res.data.schoolName || '' };
       renderDuesTable();
       document.getElementById('dues-results').style.display = 'block';
     }).catch(function (e) { toast(e.message, 'error'); })
       .finally(function () { setLoading(btn, false); btn.innerHTML = '&#128202; Dues Report'; });
+  };
+
+  /* WhatsApp reminder text for one Dues Report row: names the due months, e.g.
+     "Fee: Oct, Nov, Dec 2026: ₹4,500". Months of the next calendar year are written with that year. */
+  function dueMonthsText(list, meta) {
+    var y1 = parseInt(String(meta.session || '').slice(0, 4), 10) || new Date().getFullYear();
+    var sm = Number.isInteger(meta.startMonth) ? meta.startMonth : 3;
+    var groups = [];
+    (list || []).forEach(function (m) {
+      var y = m.monthIndex >= sm ? y1 : y1 + 1;
+      var g = groups[groups.length - 1];
+      if (!g || g.y !== y) groups.push(g = { y: y, names: [] });
+      g.names.push(SHORT_MONTHS[m.monthIndex]);
+    });
+    return groups.map(function (g) { return g.names.join(', ') + ' ' + g.y; }).join(', ');
+  }
+  window.frDuesWhatsappText = function (s, clsName) {
+    var meta = window.duesMeta || {};
+    var amt = function (n) { return '\u20B9' + Number(n || 0).toLocaleString('en-IN'); };
+    var lines = [];
+    if (s.regularMonths && s.regularMonths.length) lines.push('Fee: ' + dueMonthsText(s.regularMonths, meta) + ': ' + amt(s.calculatedRegDue));
+    if (s.transportMonths && s.transportMonths.length) lines.push('Transport: ' + dueMonthsText(s.transportMonths, meta) + ': ' + amt(s.calculatedTrnDue));
+    if (!lines.length) return null;   // old system: no month details, the page uses its old text
+    return 'Dear Parent (' + (s.fatherName || 'Guardian') + '),\n\n' +
+      'Fee reminder' + (meta.schoolName ? ' from ' + meta.schoolName : '') + ' for *' + s.name + '* (Class ' + clsName + '):\n\n' +
+      lines.join('\n') + (lines.length > 1 ? '\n*Total due: ' + amt(s.calculatedTotalDue) + '*' : '') +
+      '\n\nPlease pay at the school office or in the Hello School app. Ignore this message if already paid.';
   };
 
   /* ═══════════════════════ Tab 6: class fee chart ═══════════════════════ */
@@ -1710,10 +1754,27 @@
 
   window.frOdActivate = function (sid) {
     var r = ODUE.rows.find(function (x) { return x.studentId === sid; });
-    if (!r || !confirm('Make ' + r.name + ' active again to collect the old dues?\n\n' + r.name + ' will not be charged in ' + (ODUE.current || 'this session') + ' unless you add the student to it again (Sessions page).')) return;
-    withCode(function (code) { return apiPut(API_ENDPOINTS.STUDENTS + '/' + sid, withCodeBody({ isActive: true }, code), true); })
-      .then(function () { toast(r.name + ' is active again. Tap Collect.'); return window.frOdLoad(); })
-      .catch(function (e) { toast(e.message, 'error'); });
+    if (!r) return;
+    // making a student active again needs a reason (kept in the student's history) and the security code
+    var overlay = document.createElement('div');
+    overlay.className = 'fr-ovl';
+    overlay.innerHTML = '<div class="fr-dlg"><div class="fr-dlg-t">Make ' + esc(r.name) + ' active again?</div>' +
+      '<div class="fr-dlg-s">To collect the old dues. ' + esc(r.name) + ' will not be charged in ' + esc(ODUE.current || 'this session') + ' unless you add the student to it again (Sessions page).</div>' +
+      '<label class="fm-label">Reason</label><input class="fm-input" id="fr-act-reason" maxlength="300" placeholder="e.g. Parent came to pay the old dues">' +
+      '<div class="fr-dlg-b"><button class="btn-secondary" id="fr-act-no">Cancel</button><button class="btn-primary" id="fr-act-yes">Make active</button></div></div>';
+    document.body.appendChild(overlay);
+    var inp = overlay.querySelector('#fr-act-reason');
+    setTimeout(function () { inp.focus(); }, 30);
+    var close = function () { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); };
+    overlay.querySelector('#fr-act-no').onclick = close;
+    overlay.querySelector('#fr-act-yes').onclick = function () {
+      var reason = inp.value.trim();
+      if (reason.length < 3) { toast('Please write a reason', 'error'); inp.focus(); return; }
+      close();
+      withCode(function (code) { return apiPut(API_ENDPOINTS.STUDENTS + '/' + sid, withCodeBody({ isActive: true, reason: reason }, code), true); })
+        .then(function () { toast(r.name + ' is active again. Tap Collect.'); return window.frOdLoad(); })
+        .catch(function (e) { toast(e.message, 'error'); });
+    };
   };
 
   window.frOdExcel = function () {
