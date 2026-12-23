@@ -159,18 +159,6 @@
         }
 
         /* Banners */
-        #promotion-lock-banner {
-            display: none; background: linear-gradient(135deg,#d1fae5,#a7f3d0);
-            border: 2px solid #10b981; border-radius: 16px;
-            padding: 16px 24px; margin: var(--space-6) 0;
-            flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between;
-        }
-        #fee-defaulter-banner {
-            display: none; background: linear-gradient(135deg,#fef3c7,#fde68a);
-            border: 2px solid #f59e0b; border-radius: 16px;
-            padding: 16px 24px; margin: var(--space-6) 0;
-            align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
-        }
         .banner-text       { font-weight: 700; color: #92400e; }
         .banner-text.green { color: #065f46; }
         .banner-sub        { font-size: 0.85rem; color: #b45309; margin-top: 3px; }
@@ -522,23 +510,6 @@
             </div>
         </div>
 
-        <!-- Promotion Lock Banner -->
-        <div id="promotion-lock-banner">
-            <div>
-                <div class="banner-text green">✅ Promotion Complete</div>
-                <div class="banner-sub green" id="lock-banner-text">Promotion for current year is done.</div>
-            </div>
-        </div>
-
-        <!-- Fee Defaulter Banner -->
-        <div id="fee-defaulter-banner">
-            <div>
-                <div class="banner-text">⚠️ Fee Defaulters Alert</div>
-                <div class="banner-sub" id="defaulter-banner-text">Some students have unpaid fees.</div>
-            </div>
-            <button class="banner-btn" onclick="goToDataManagement()">View Defaulters</button>
-        </div>
-
         <hr>
 
         <!-- Quick Stats -->
@@ -565,12 +536,6 @@
                     <p id="stat-students">0</p>
                     <small>Active students</small>
                 </div>
-                <!-- Fee Defaulters stat card — shown only when fee subscription is active -->
-                <!-- <div class="stat-card" style="cursor:pointer;" onclick="goToDataManagement()">
-                    <h3>⚠️ Fee Defaulters</h3>
-                    <p id="stat-defaulters">0</p>
-                    <small>Unpaid fees (current year)</small>
-                </div> -->
             </div>
         </div>
 
@@ -648,7 +613,7 @@
                         </div>
                         <div class="premium-divider"></div>
                         <div class="premium-features-row">
-                            <div class="pf-pill">
+                            <div class="pf-pill" id="pf-pill-fee" onclick="event.stopPropagation();goToFeature('fee')" style="cursor:pointer">
                                 <div class="pf-pill-icon">💰</div>
                                 <div class="pf-pill-text">
                                     <span class="pf-pill-name">Fee Management</span>
@@ -656,7 +621,7 @@
                                 </div>
                                 <div class="pf-pill-price">₹999<small style="font-size:0.65rem;font-weight:600;opacity:0.6">/yr</small></div>
                             </div>
-                            <div class="pf-pill">
+                            <div class="pf-pill" id="pf-pill-icard" onclick="event.stopPropagation();goToFeature('icard')" style="cursor:pointer">
                                 <div class="pf-pill-icon">🪪</div>
                                 <div class="pf-pill-text">
                                     <span class="pf-pill-name">I-Card Management</span>
@@ -846,22 +811,10 @@ async function loadYearStats() {
         const rawRes = await fetch(`${API_BASE_URL}/promotion/year-stats`, { headers: { Authorization: `Bearer ${token}` } });
         const res = await rawRes.json();
         if (!res.success) return;
-        const { stats, currentAcademicYear, isPromotionLocked, lastPromotionYear, lastPromotionDate, feeDefaultersCount } = res.data;
+        // Removed old leftovers: the "Fee Defaulters Alert" (counted old fee notices) and the
+        // "Promotion Complete" banner (old promotion page; sessions now move on the Sessions page).
+        const { stats, currentAcademicYear } = res.data;
         renderYearCards(stats, currentAcademicYear);
-        animateValue(document.getElementById('stat-defaulters'), 0, feeDefaultersCount || 0, 800);
-
-        if (isPromotionLocked && lastPromotionYear) {
-            const lockDate = lastPromotionDate
-                ? new Date(lastPromotionDate).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}) : '';
-            document.getElementById('lock-banner-text').textContent =
-                `Promotion to ${lastPromotionYear} was completed${lockDate ? ' on '+lockDate : ''}.`;
-            document.getElementById('promotion-lock-banner').style.display = 'flex';
-        }
-        if (feeDefaultersCount > 0) {
-            document.getElementById('defaulter-banner-text').textContent =
-                `${feeDefaultersCount} unpaid fee notice${feeDefaultersCount > 1 ? 's' : ''} in ${currentAcademicYear}. Consider following up.`;
-            document.getElementById('fee-defaulter-banner').style.display = 'flex';
-        }
     } catch (error) {
         console.warn('Year stats error:', error);
     }
@@ -924,6 +877,7 @@ function updatePremiumCard(state, sub) {
         ctaBtn.innerHTML      = 'Manage Features <span class="arrow">→</span>';
         if (sub.plan==='fee'  ||sub.plan==='bundle'){pillFee.style.borderColor='rgba(16,185,129,0.5)';pillFee.style.background='rgba(16,185,129,0.07)';}
         if (sub.plan==='icard'||sub.plan==='bundle'){pillIcard.style.borderColor='rgba(16,185,129,0.5)';pillIcard.style.background='rgba(16,185,129,0.07)';}
+        [['fee',pillFee],['icard',pillIcard]].forEach(function(x){ if (sub.plan===x[0]||sub.plan==='bundle'){ var pr=x[1].querySelector('.pf-pill-price'); if (pr) pr.textContent='Active · Open →'; } });
         var pillExam = document.getElementById('pf-pill-exam');
         if (pillExam && sub.features && sub.features.examManagement === true){pillExam.style.borderColor='rgba(16,185,129,0.5)';pillExam.style.background='rgba(16,185,129,0.07)';}
         // ── Show Payment Setup card only if fee or bundle is active ──

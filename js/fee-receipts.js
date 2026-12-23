@@ -1033,7 +1033,40 @@
 
   /* ═══════════════════════ Tab 5: collection report ═══════════════════════ */
 
-  var RPT = { rows: [], cancelled: [] };
+  var RPT = { rows: [], cancelled: [], collectors: null };
+
+  // Who received a receipt, as one key: 'admin', 'parent', 'system' or the staff member's id.
+  function collectorKey(r) {
+    var c = r.collectedBy || {};
+    if (c.kind === 'staff') return c.staffId ? String(c.staffId) : 'staff:' + (c.name || '');
+    return c.kind || 'admin';
+  }
+  function collectorLabel(r) {
+    var c = r.collectedBy || {};
+    if (c.kind === 'parent') return 'Parent (app)';
+    return c.name || (c.kind === 'admin' ? 'Admin' : c.kind === 'system' ? 'System' : '');
+  }
+  // Everyone who can collect fees (Admin, staff with Fee Status or Collection Report access, parents),
+  // plus anyone else found in the loaded receipts (for example a staff member who has since left).
+  function fillCollectorFilter() {
+    var sel = document.getElementById('rpt-recv-by');
+    if (!sel) return;
+    var cur = sel.value, seen = {}, opts = [];
+    (RPT.collectors || []).forEach(function (c) { if (!seen[c.key]) { seen[c.key] = 1; opts.push({ key: c.key, name: c.name }); } });
+    RPT.rows.forEach(function (r) {
+      var k = collectorKey(r);
+      if (!seen[k]) { seen[k] = 1; opts.push({ key: k, name: (r.collectedBy.kind === 'system' ? 'Imported / System' : collectorLabel(r)) + (r.collectedBy.kind === 'staff' ? ' (no longer collecting)' : '') }); }
+    });
+    sel.innerHTML = '<option value="">All</option>' + opts.map(function (o) {
+      return '<option value="' + esc(o.key) + '"' + (o.key === cur ? ' selected' : '') + '>' + esc(o.name) + '</option>';
+    }).join('');
+    if (cur && !seen[cur]) sel.value = '';
+  }
+  function loadCollectors() {
+    if (RPT.collectors) return Promise.resolve(RPT.collectors);
+    return req('GET', API_FC + '/collectors').then(function (res) { RPT.collectors = res.data || []; return RPT.collectors; })
+      .catch(function () { return []; });
+  }
 
   window.loadCollectionReport = function () {
     var from = document.getElementById('rpt-from').value;
@@ -1046,35 +1079,36 @@
       (document.getElementById('rpt-class').value ? '&classId=' + encodeURIComponent(document.getElementById('rpt-class').value) : '');
     var btn = document.getElementById('rpt-get-btn');
     setLoading(btn, true);
-    return req('GET', API_FC + '/receipts' + q).then(function (res) {
+    var mySeq = RPT.seq = (RPT.seq || 0) + 1;   // only the latest request may fill the report
+    btn.disabled = false;                        // a new Get Report press replaces a load that is still running
+    return Promise.all([req('GET', API_FC + '/receipts' + q), loadCollectors()]).then(function (out) {
+      if (mySeq !== RPT.seq) return;
+      var res = out[0];
       var all = res.data.receipts || [];
       RPT.rows = all.filter(function (r) { return r.status === 'active'; });
       RPT.cancelled = all.filter(function (r) { return r.status === 'cancelled'; });
-      var sel = document.getElementById('rpt-recv-by');
-      var cur = sel.value;
-      var names = {};
-      RPT.rows.forEach(function (r) { names[r.collectedBy.name] = (names[r.collectedBy.name] || 0) + r.totals.paid; });
-      sel.innerHTML = '<option value="">All</option>' + Object.keys(names).sort().map(function (n) {
-        return '<option value="' + esc(n) + '"' + (n === cur ? ' selected' : '') + '>' + esc(n) + '</option>';
-      }).join('');
+      fillCollectorFilter();
+      var totals = {}, labels = {};
+      RPT.rows.forEach(function (r) { var k = collectorKey(r); totals[k] = (totals[k] || 0) + r.totals.paid; labels[k] = collectorLabel(r); });
       var strip = document.getElementById('rpt-recv-strip');
-      var keys = Object.keys(names);
+      var keys = Object.keys(totals).sort(function (a, b) { return totals[b] - totals[a]; });
       strip.style.display = keys.length ? 'flex' : 'none';
-      strip.innerHTML = keys.map(function (n) {
-        return '<span class="rpt-recv-chip"><span class="ra">' + esc(n.charAt(0).toUpperCase()) + '</span>' + esc(n) + ' <span class="amt">' + rs(names[n]) + '</span></span>';
+      strip.innerHTML = keys.map(function (k) {
+        var n = labels[k] || '';
+        return '<span class="rpt-recv-chip"><span class="ra">' + esc(n.charAt(0).toUpperCase()) + '</span>' + esc(n) + ' <span class="amt">' + rs(totals[k]) + '</span></span>';
       }).join('');
       document.getElementById('rpt-results').style.display = 'block';
       var ip = document.getElementById('rpt-initial-prompt'); if (ip) ip.style.display = 'none';
       rptFilterRows();
-    }).catch(function (e) { toast(e.message, 'error'); })
-      .finally(function () { setLoading(btn, false); btn.innerHTML = '&#128202; Get Report'; });
+    }).catch(function (e) { if (mySeq === RPT.seq) toast(e.message, 'error'); })
+      .finally(function () { if (mySeq === RPT.seq) { setLoading(btn, false); btn.innerHTML = '&#128202; Get Report'; } });
   };
 
   function rptVisible() {
     var q = (document.getElementById('rpt-search').value || '').toLowerCase().trim();
     var by = document.getElementById('rpt-recv-by').value;
     return RPT.rows.filter(function (r) {
-      if (by && r.collectedBy.name !== by) return false;
+      if (by && collectorKey(r) !== by) return false;
       if (!q) return true;
       var s = r.snapshot || {};
       return [s.studentName, s.fatherName, s.rollNo, s.className, r.receiptNo, s.mobileNo].some(function (v) { return String(v || '').toLowerCase().indexOf(q) > -1; });
@@ -1101,18 +1135,20 @@
     set('rpt-visible-count', vis.length);
     set('rpt-visible-total', rs(sum(vis)));
 
-    var head = '<tr><th style="width:32px">#</th><th>Receipt No.</th><th>Date &amp; Time</th><th>Student</th><th>Class</th><th>Father\'s Name</th><th>Contact</th>' +
-      '<th>Months</th><th style="text-align:right">Amount</th><th>Mode</th><th>Received By</th><th>Remark</th><th>&#128424;</th></tr>';
+    var head = '<tr><th class="c-n">#</th><th class="c-rc">Receipt</th><th class="c-st">Student</th><th class="c-cl">Class</th>' +
+      '<th class="c-mo">Months</th><th class="c-am">Amount</th><th class="c-md">Mode &middot; By</th><th class="c-pr">&#128424;</th></tr>';
     var body = function (list) {
       return list.map(function (r, i) {
         var s = r.snapshot || {};
-        return '<tr><td>' + (i + 1) + '</td><td class="mono">' + esc(r.receiptNo) + (r.source === 'import' ? '<div class="rpt-sub">imported</div>' : '') + '</td><td>' + esc(fmtDateTime(r.receivedAt)) + '</td>' +
-          '<td><div class="rpt-name">' + esc(s.studentName) + '</div>' + (s.rollNo ? '<div class="rpt-sub">Roll ' + esc(s.rollNo) + '</div>' : '') + '</td>' +
-          '<td>' + esc(s.className) + '</td><td>' + esc(s.fatherName) + '</td><td>' + esc(s.mobileNo) + '</td>' +
-          '<td>' + esc(monthsText(r)) + (r.type === 'transport' && s.routeName ? '<div class="rpt-sub">' + esc(s.routeName) + '</div>' : '') + '</td>' +
-          '<td class="mono" style="text-align:right">' + rs(r.totals.paid) + (r.totals.waiver ? '<div class="rpt-sub">waiver ' + rs(r.totals.waiver) + '</div>' : '') + (r.totals.lateFee ? '<div class="rpt-sub">late fee ' + rs(r.totals.lateFee) + '</div>' : '') + '</td>' +
-          '<td>' + modeLabel(r.mode) + '</td><td>' + esc(r.collectedBy.name) + '</td><td>' + esc(r.remark || '') + '</td>' +
-          '<td><button class="btn-secondary" style="padding:3px 8px;font-size:11px" onclick="frPrintReceipt(\'' + r._id + '\')">&#128424;</button></td></tr>';
+        var extra = [s.fatherName ? 'F: ' + esc(s.fatherName) : '', s.mobileNo ? esc(s.mobileNo) : ''].filter(Boolean).join(' &middot; ');
+        return '<tr><td class="c-n" data-l="#">' + (i + 1) + '</td>' +
+          '<td class="c-rc" data-l="Receipt"><div class="mono">' + esc(r.receiptNo) + '</div><div class="rpt-sub">' + esc(fmtDateTime(r.receivedAt)) + (r.source === 'import' ? ' &middot; imported' : '') + '</div></td>' +
+          '<td class="c-st" data-l="Student"><div class="rpt-name">' + esc(s.studentName) + (s.rollNo ? ' <span class="rpt-sub" style="display:inline">Roll ' + esc(s.rollNo) + '</span>' : '') + '</div>' + (extra ? '<div class="rpt-sub">' + extra + '</div>' : '') + '</td>' +
+          '<td class="c-cl" data-l="Class">' + esc(s.className) + '</td>' +
+          '<td class="c-mo" data-l="Months">' + esc(monthsText(r)) + (r.type === 'transport' && s.routeName ? '<div class="rpt-sub">' + esc(s.routeName) + '</div>' : '') + (r.remark ? '<div class="rpt-sub">&#128221; ' + esc(r.remark) + '</div>' : '') + '</td>' +
+          '<td class="c-am mono" data-l="Amount">' + rs(r.totals.paid) + (r.totals.waiver ? '<div class="rpt-sub">waiver ' + rs(r.totals.waiver) + '</div>' : '') + (r.totals.lateFee ? '<div class="rpt-sub">late fee ' + rs(r.totals.lateFee) + '</div>' : '') + '</td>' +
+          '<td class="c-md" data-l="Mode &middot; By">' + modeLabel(r.mode) + '<div class="rpt-sub">' + esc(collectorLabel(r)) + '</div></td>' +
+          '<td class="c-pr"><button class="btn-secondary" style="padding:3px 8px;font-size:11px" title="Print receipt" onclick="frPrintReceipt(\'' + r._id + '\')">&#128424;</button></td></tr>';
       }).join('');
     };
     var fill = function (secId, tblId, tbId, cntId, list) {
@@ -1121,6 +1157,7 @@
       sec.style.display = list.length ? 'block' : 'none';
       var th = document.querySelector('#' + tblId + ' thead');
       if (th) th.innerHTML = head;
+      var tb = document.getElementById(tblId); if (tb) tb.classList.add('rpt-fit');
       document.getElementById(tbId).innerHTML = body(list);
       set(cntId, list.length);
     };
@@ -1165,7 +1202,7 @@
       var s = r.snapshot || {};
       ws.addRow({ n: i + 1, no: r.receiptNo, dt: fmtDateTime(r.receivedAt), type: r.type === 'transport' ? 'Transport' : 'Regular', stu: s.studentName, cls: s.className,
         roll: s.rollNo, fa: s.fatherName, ph: s.mobileNo, mo: monthsText(r), wv: r.totals.waiver || 0, lf: r.totals.lateFee || 0, amt: r.totals.paid,
-        mode: modeLabel(r.mode), by: r.collectedBy.name, rm: r.remark || '' });
+        mode: modeLabel(r.mode), by: collectorLabel(r), rm: r.remark || '' });
     });
     var total = vis.reduce(function (s, r) { return s + r.totals.paid; }, 0);
     var tr = ws.addRow({ mo: 'TOTAL', amt: total });
@@ -1204,7 +1241,7 @@
       var s = r.snapshot || {};
       return '<tr><td>' + (i + 1) + '</td><td>' + esc(r.receiptNo) + '</td><td>' + esc(fmtDateTime(r.receivedAt)) + '</td><td>' + (r.type === 'transport' ? 'Transport' : 'Regular') + '</td>' +
         '<td>' + esc(s.studentName) + '</td><td>' + esc(s.className) + '</td><td>' + esc(monthsText(r)) + '</td><td style="text-align:right">' + rs(r.totals.paid) + '</td>' +
-        '<td>' + modeLabel(r.mode) + '</td><td>' + esc(r.collectedBy.name) + '</td></tr>';
+        '<td>' + modeLabel(r.mode) + '</td><td>' + esc(collectorLabel(r)) + '</td></tr>';
     }).join('');
     w.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Collection Report</title><style>body{font-family:Arial,sans-serif;font-size:11px;padding:16px}' +
       'table{width:100%;border-collapse:collapse}th,td{border:1px solid #cbd5e1;padding:4px 6px;text-align:left}th{background:#eef2ff}h2{margin:0 0 4px}.t{font-weight:900}</style></head><body>' +

@@ -1290,6 +1290,27 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:#f1f5f9;color:var(--t
  
     /* ── Transport table distinct ── */
     .rpt-table.rpt-transport thead tr{background:linear-gradient(135deg,#ea580c,#f97316)}
+    /* Collection Report tables: fit the screen, no sideways scroll */
+    .rpt-table.rpt-fit{min-width:0;table-layout:fixed;width:100%}
+    .rpt-table.rpt-fit th,.rpt-table.rpt-fit td{white-space:normal;overflow-wrap:anywhere;padding:8px 8px;vertical-align:top}
+    .rpt-table.rpt-fit .c-n{width:34px}.rpt-table.rpt-fit .c-rc{width:15%}.rpt-table.rpt-fit .c-st{width:auto}
+    .rpt-table.rpt-fit .c-cl{width:8%}.rpt-table.rpt-fit .c-mo{width:17%}.rpt-table.rpt-fit .c-am{width:11%;text-align:right}
+    .rpt-table.rpt-fit .c-md{width:12%}.rpt-table.rpt-fit .c-pr{width:46px;text-align:center}
+    .rpt-table.rpt-fit .mono{white-space:nowrap}
+    .rpt-table-wrap:has(.rpt-fit){overflow-x:visible}
+    @media(max-width:760px){
+      .rpt-table.rpt-fit thead{display:none}
+      .rpt-table.rpt-fit,.rpt-table.rpt-fit tbody,.rpt-table.rpt-fit tr,.rpt-table.rpt-fit td{display:block;width:auto!important}
+      .rpt-table.rpt-fit tr{padding:10px 12px;border-bottom:1.5px solid var(--border);position:relative}
+      .rpt-table.rpt-fit td{padding:2px 0;border:none;text-align:left!important}
+      .rpt-table.rpt-fit td[data-l]:not(.c-st):not(.c-n)::before{content:attr(data-l);display:inline-block;min-width:92px;font-size:10px;font-weight:800;color:var(--text3);text-transform:uppercase;letter-spacing:.05em}
+      .rpt-table.rpt-fit td.c-n{display:none}
+      .rpt-table.rpt-fit td.c-st{padding-right:44px}
+      .rpt-table.rpt-fit td.c-pr{position:absolute;top:10px;right:10px;padding:0}
+      .rpt-table.rpt-fit td .rpt-sub{display:block;margin-left:92px}
+      .rpt-table.rpt-fit td.c-st .rpt-sub{margin-left:0}
+      .rpt-table.rpt-fit td.c-rc .mono,.rpt-table.rpt-fit td.c-mo>:first-child{display:inline}
+    }
  
     @media(max-width:768px){
       .rpt-kpi-row{grid-template-columns:1fr 1fr}

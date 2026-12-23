@@ -5917,12 +5917,15 @@ function initReportTab() {
       cls.appendChild(o);
     });
   }
-  // Default dates to today if not already set
-  var today = new Date().toISOString().split('T')[0];
+  // Default dates to today (local date, not UTC) if not already set
+  var _d = new Date();
+  var today = _d.getFullYear() + '-' + String(_d.getMonth() + 1).padStart(2, '0') + '-' + String(_d.getDate()).padStart(2, '0');
   var fromEl = document.getElementById('rpt-from');
   var toEl   = document.getElementById('rpt-to');
   if (fromEl && !fromEl.value) { fromEl.value = today; }
   if (toEl   && !toEl.value)   { toEl.value   = today; }
+  // Show the report straight away (today, all filters the first time; the chosen filters after that)
+  if (typeof loadCollectionReport === 'function') loadCollectionReport();
 }
 
 // ── Quick Date Presets ──────────────────────────────────────────
@@ -5958,8 +5961,9 @@ function rptPreset(preset) {
   document.getElementById('rpt-from').value = fmt(from);
   document.getElementById('rpt-to').value   = fmt(to);
 
+  // The receipts version keeps the full "Received by" list; the old version rebuilds it from the rows.
   var recvSel = document.getElementById('rpt-recv-by');
-if (recvSel) recvSel.innerHTML = '<option value="">All</option>';
+  if (recvSel && !(window.FEE_RECEIPTS && window.FEE_RECEIPTS.mode === 'receipts')) recvSel.innerHTML = '<option value="">All</option>';
 
   // Highlight active preset button
   document.querySelectorAll('.rpt-preset').forEach(function(b) {
@@ -5968,6 +5972,7 @@ if (recvSel) recvSel.innerHTML = '<option value="">All</option>';
       b.classList.add('active');
     }
   });
+  if (typeof loadCollectionReport === 'function') loadCollectionReport();
 }
 
 // ── Main Load ───────────────────────────────────────────────────
