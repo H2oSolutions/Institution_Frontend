@@ -6,10 +6,10 @@ function downloadStudentTemplate() {
     
     // ✅ UPDATED: Template now includes Mother Name, DOB, and Address
     const templateData = [
-        ['Name', 'Father Name', 'Mother Name', 'Mobile No', 'DOB', 'Address'],
-        ['John Doe', 'Robert Doe', 'Jane Doe', '9876543210', '2010-05-15', '123 Main Street, City'],
-        ['Jane Smith', 'Michael Smith', 'Sarah Smith', '9876543211', '2011-08-20', '456 Park Avenue, Town'],
-        ['Alex Johnson', 'David Johnson', 'Mary Johnson', '9876543202', '2012-03-10', '789 Oak Road, Village']
+        ['Name', 'Father Name', 'Mother Name', 'Mobile No', 'WhatsApp No', 'DOB', 'Address'],
+        ['John Doe', 'Robert Doe', 'Jane Doe', '9876543210', '', '2010-05-15', '123 Main Street, City'],
+        ['Jane Smith', 'Michael Smith', 'Sarah Smith', '9876543211', '9876543299', '2011-08-20', '456 Park Avenue, Town'],
+        ['Alex Johnson', 'David Johnson', 'Mary Johnson', '9876543202', '', '2012-03-10', '789 Oak Road, Village']
     ];
     
     const ws = XLSX.utils.aoa_to_sheet(templateData);
@@ -20,6 +20,7 @@ function downloadStudentTemplate() {
         { wch: 20 },  // Father Name
         { wch: 20 },  // Mother Name
         { wch: 15 },  // Mobile No
+        { wch: 15 },  // WhatsApp No (optional)
         { wch: 15 },  // DOB
         { wch: 40 }   // Address
     ];
@@ -27,8 +28,8 @@ function downloadStudentTemplate() {
     XLSX.utils.book_append_sheet(wb, ws, 'Students');
     XLSX.writeFile(wb, 'Student_Upload_Template.xlsx');
     
-    console.log('✅ Template downloaded with 6 columns');
-    showSuccess('Template downloaded! Fill in student details (Mother Name, DOB, and Address are optional)');
+    console.log('✅ Template downloaded with 7 columns');
+    showSuccess('Template downloaded! Mother Name, WhatsApp No (only if different from mobile), DOB and Address are optional');
 }
 
 // Handle Bulk Upload Form Submission

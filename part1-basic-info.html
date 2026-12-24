@@ -630,6 +630,18 @@
         .search-container { display: flex; gap: var(--space-4); margin-bottom: var(--space-6); flex-wrap: wrap; }
         .search-container input { flex: 1; min-width: 250px; }
         .search-container button { min-width: 120px; }
+        /* Active / Inactive / All: a proper dropdown */
+        .status-filter-wrap { position: relative; display: flex; align-items: center; gap: 0; min-width: 260px;
+            border: 2px solid var(--gray-300); border-radius: var(--radius-lg); background: #fff; overflow: hidden; transition: border-color .15s, box-shadow .15s; }
+        .status-filter-wrap:focus-within { border-color: #6366f1; box-shadow: 0 0 0 3px rgba(99,102,241,.15); }
+        .status-filter-label { padding: 0 12px; align-self: stretch; display: flex; align-items: center; background: #f3f4f6;
+            font-size: 12px; font-weight: 800; color: var(--gray-600); text-transform: uppercase; letter-spacing: .05em; border-right: 1px solid var(--gray-300); }
+        .status-filter { flex: 1; appearance: none; -webkit-appearance: none; border: none !important; outline: none; box-shadow: none !important;
+            padding: 12px 40px 12px 14px !important; margin: 0 !important; font-weight: 700; font-size: 14px; color: var(--gray-800); cursor: pointer;
+            background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%236b7280' stroke-width='2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 14px center; }
+        .status-reason-box { width: 100%; box-sizing: border-box; min-height: 80px; padding: 10px 12px; border: 2px solid #e5e7eb; border-radius: 10px; font: inherit; font-size: 14px; resize: vertical; }
+        .status-hist-link { display: inline-block; margin-top: 6px; font-size: 11px; font-weight: 700; color: #4f46e5; cursor: pointer; text-decoration: underline; background: none; border: none; padding: 0; }
+        .wa-chip { display: inline-block; margin-top: 3px; font-size: 11px; font-weight: 700; color: #047857; }
 
         /* Edit Modal Styles */
         .edit-modal {
@@ -755,7 +767,7 @@
             .section { padding: var(--space-6); }
             form { padding: var(--space-6); }
             .search-container { flex-direction: column; }
-            .search-container input, .search-container button { width: 100%; }
+            .search-container input, .search-container button, .status-filter-wrap { width: 100%; }
             .edit-modal-content, .upload-modal-content { padding: 20px; margin: 10px; max-width: 95%; }
             #loading, #error-message, #success-message { min-width: 280px; max-width: 90%; padding: var(--space-6); font-size: var(--text-base); }
             .upload-stats { grid-template-columns: 1fr; }
@@ -973,7 +985,7 @@
                 <!-- Bulk Upload Section -->
                 <div class="upload-section">
                     <h3>📊 Bulk Upload Students (Excel)</h3>
-                    <p style="margin-bottom: var(--space-4);"><strong>Step 1:</strong> Download the template</p>
+                    <p style="margin-bottom: var(--space-4);"><strong>Step 1:</strong> Download the template <span style="color: var(--gray-600); font-size: .9em;">(Name, Father Name and Mobile No are needed; Mother Name, WhatsApp No, DOB and Address are optional)</span></p>
                     <button type="button" class="download-template-btn" onclick="downloadStudentTemplate()">
                         📥 Download Excel Template
                     </button>
@@ -1032,6 +1044,11 @@
                         <input type="tel" id="student-mobile" maxlength="10" placeholder="10-digit mobile number" required>
                     </div>
                     <div>
+                        <label for="student-whatsapp">WhatsApp number (optional)</label>
+                        <input type="tel" id="student-whatsapp" maxlength="10" placeholder="Only if different from mobile">
+                        <small style="display:block; margin-top: var(--space-2); color: var(--gray-600);">Fee reminders go to this number. Leave empty to use the mobile number.</small>
+                    </div>
+                    <div>
                         <label for="student-dob">Date of Birth</label>
                         <input type="date" id="student-dob">
                     </div>
@@ -1045,12 +1062,15 @@
                 <h3>🔍 Search Students</h3>
                 <div class="search-container">
                     <input type="text" id="search-student" placeholder="🔍 Search by name, father name, class, or mobile...">
-                    <select id="student-status-filter" onchange="loadStudents()" style="padding: var(--space-4) var(--space-6); border-radius: var(--radius-lg); border: 2px solid var(--gray-300); background: white; font-weight: 600; color: var(--gray-700);">
-                        <option value="true">🟢 Active Students Only</option>
-                        <option value="false">🔴 Inactive Students Only</option>
-                        <option value="all">⚪ All Students (Active & Inactive)</option>
+                    <label class="status-filter-wrap" for="student-status-filter">
+                        <span class="status-filter-label">Show</span>
+                    <select id="student-status-filter" class="status-filter" onchange="loadStudents()">
+                        <option value="true">Active students</option>
+                        <option value="false">Inactive students</option>
+                        <option value="all">All students (active &amp; inactive)</option>
                         <option value="next" id="student-status-next" style="display:none">🟣 New admissions for next session</option>
                     </select>
+                    </label>
                     <button onclick="searchStudents()">Search</button>
                     <button onclick="loadAllStudents()">Show All</button>
                 </div>
@@ -1065,7 +1085,7 @@
                                 <th>Father Name</th>
                                 <th>Mother Name</th>
                                 <th>Class</th>
-                                <th>Mobile No</th>
+                                <th>Mobile / WhatsApp</th>
                                 <th>DOB</th>
                                 <th>Status</th>
                                 <th>Actions</th>

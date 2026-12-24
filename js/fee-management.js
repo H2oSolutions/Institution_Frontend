@@ -7771,17 +7771,19 @@ function renderDuesTable() {
     var phoneText = (s.phone && s.phone !== '-') ? s.phone : '—';
 
     var waBtn = '';
-    if (s.phone && s.phone !== '-') {
-      var waMsg = encodeURIComponent(
-        "Dear Parent (" + (s.fatherName || "Guardian") + "),\n\n" +
+    // WhatsApp goes to the student's WhatsApp number if the school saved one, else to the mobile number
+    var waNumber = (s.whatsapp && s.whatsapp !== '-') ? s.whatsapp : ((s.phone && s.phone !== '-') ? s.phone : '');
+    if (waNumber) {
+      var waText = (typeof window.frDuesWhatsappText === 'function' && window.frDuesWhatsappText(s, clsName)) ||
+        ("Dear Parent (" + (s.fatherName || "Guardian") + "),\n\n" +
         "Reminder from Hello School: Pending dues of Rs. " + s.calculatedTotalDue.toLocaleString('en-IN') +
-        " for *" + s.name + "* (Class: " + clsName + "). Please clear at your earliest convenience."
-      );
-      var cleanPhone = s.phone.replace(/\D/g,'');
+        " for *" + s.name + "* (Class: " + clsName + "). Please clear at your earliest convenience.");
+      var waMsg = encodeURIComponent(waText);
+      var cleanPhone = waNumber.replace(/\D/g,'');
       if(cleanPhone.length === 10) cleanPhone = '91' + cleanPhone;
-      waBtn = '<br><a href="https://wa.me/' + cleanPhone + '?text=' + waMsg + '" target="_blank" ' +
+      waBtn = '<br><a href="https://wa.me/' + cleanPhone + '?text=' + waMsg + '" target="_blank" class="dues-wa-btn" title="Send to ' + escH(waNumber) + (s.whatsapp ? ' (WhatsApp number)' : ' (mobile number)') + '" ' +
               'style="display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:800;color:#059669;background:#dcfce7;border:1px solid #bbf7d0;padding:2px 6px;border-radius:4px;text-decoration:none;margin-top:4px">' +
-              '&#128222; WhatsApp Reminder</a>';
+              '&#128222; WhatsApp Reminder</a>' + (s.whatsapp && s.whatsapp !== s.phone ? '<div style="font-size:10px;color:#059669;font-weight:700;margin-top:2px">WA ' + escH(s.whatsapp) + '</div>' : '');
     }
 
     var dueColor = s.calculatedTotalDue >= 5000 ? '#991b1b' : 'var(--red)';

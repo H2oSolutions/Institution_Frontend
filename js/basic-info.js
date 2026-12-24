@@ -221,6 +221,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     validatePhoneInput(staffMobile);
     validatePhoneInput(studentMobile);
+    validatePhoneInput(document.getElementById('student-whatsapp'));
 
     console.log('✅ All event listeners attached');
 });
@@ -771,7 +772,7 @@ function displayStudents() {
             statusBadge = '<span class="status-badge status-active">Active</span>';
         } else {
             let inactiveDetails = '';
-            // If the student has tracking info, format it into a small block under the badge
+            // Who made the student inactive, when and why
             if (student.deactivatedBy && student.deactivatedAt) {
                 const deactDate = new Date(student.deactivatedAt).toLocaleString('en-IN', {
                     day: '2-digit', month: 'short', year: 'numeric',
@@ -779,8 +780,9 @@ function displayStudents() {
                 });
                 inactiveDetails = `
                     <div style="font-size: 11px; color: #ef4444; margin-top: 6px; line-height: 1.3;">
-                        <strong>By:</strong> ${student.deactivatedBy}<br>
+                        <strong>By:</strong> ${escStu(student.deactivatedBy)}<br>
                         <strong>On:</strong> ${deactDate}
+                        ${student.deactivatedReason ? `<br><strong>Why:</strong> ${escStu(student.deactivatedReason)}` : ''}
                     </div>`;
             }
             statusBadge = `
@@ -788,6 +790,10 @@ function displayStudents() {
                     <span class="status-badge status-inactive">Inactive</span>
                     ${inactiveDetails}
                 </div>`;
+        }
+        const histCount = statusHistoryOf(student).length;
+        if (histCount) {
+            statusBadge += `<button type="button" class="status-hist-link" onclick="showStudentStatusHistory('${student._id}')">History (${histCount})</button>`;
         }
             
         const toggleBtnText = isActive ? 'Deactivate' : 'Activate';
@@ -801,7 +807,7 @@ function displayStudents() {
             <td style="${!isActive ? 'opacity: 0.6;' : ''}">${student.fatherName}</td>
             <td style="${!isActive ? 'opacity: 0.6;' : ''}">${student.motherName || '-'}</td>
             <td style="${!isActive ? 'opacity: 0.6;' : ''}"><strong>${student.classId?.className || '-'}</strong></td>
-            <td style="${!isActive ? 'opacity: 0.6;' : ''}">${student.mobileNo}</td>
+            <td style="${!isActive ? 'opacity: 0.6;' : ''}">${student.mobileNo}${student.whatsappNo ? `<br><span class="wa-chip" title="WhatsApp number: fee reminders go here">WA ${escStu(student.whatsappNo)}</span>` : ''}</td>
             <td style="${!isActive ? 'opacity: 0.6;' : ''}">${formatDate(student.dateOfBirth)}</td>
             <td>${statusBadge}</td>
             <td style="white-space: nowrap;">
@@ -815,44 +821,51 @@ function displayStudents() {
 
 
 
-// 🚨 NEW FUNCTION: Safely Activate/Deactivate Student 🚨
-async function toggleStudentStatus(id, currentStatus) {
-    const actionText = currentStatus ? 'deactivate' : 'activate';
-    
-    if (!confirm(`Are you sure you want to ${actionText} this student?\n\n${currentStatus ? 'They will be hidden from attendance, fee reports, and exam rosters. Unpaid fees stay visible in Fee Management → Dues Report → Previous session dues.' : 'They will be restored to all active rosters. A student who left in an earlier session is not charged this session\'s fees unless added again on the Sessions page.'}`)) {
-        return;
-    }
+function escStu(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
+// Ask why the student is made inactive / active again (required both ways). Resolves with the text.
+function askStatusReason(student, deactivating) {
+    return new Promise((resolve, reject) => {
+        const ov = document.createElement('div');
+        ov.id = 'status-reason-modal';
+        ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(17,24,39,.55);display:flex;align-items:center;justify-content:center;padding:20px';
+        ov.innerHTML = `<div style="background:#fff;border-radius:16px;max-width:440px;width:100%;padding:24px;box-shadow:0 20px 60px rgba(0,0,0,.3)">
+            <div style="font-weight:800;font-size:1.1rem;color:#1f2937;margin-bottom:6px">${deactivating ? 'Make inactive' : 'Make active again'}: ${escStu(student ? student.name : 'student')}</div>
+            <div style="font-size:.85rem;color:#6b7280;margin-bottom:12px">${deactivating
+                ? 'They will be hidden from attendance, fee reports and exam lists. Unpaid fees stay visible in Fee Management → Dues Report → Previous session dues.'
+                : 'They come back in all active lists. A student who left in an earlier session is not charged this session\'s fees unless added again on the Sessions page.'}</div>
+            <label style="display:block;font-weight:700;font-size:.85rem;color:#374151;margin-bottom:6px">Reason *</label>
+            <textarea id="status-reason-input" class="status-reason-box" maxlength="300" placeholder="${deactivating ? 'e.g. Left the school / TC issued / fees not paid for long' : 'e.g. Came back after leave / wrongly made inactive'}"></textarea>
+            <div id="status-reason-err" style="display:none;color:#b91c1c;font-size:.8rem;font-weight:700;margin-top:6px">Please write a reason (at least 3 letters).</div>
+            <div style="display:flex;gap:10px;margin-top:16px">
+                <button type="button" id="status-reason-cancel" style="flex:1;padding:10px;border-radius:10px;border:none;background:#f3f4f6;color:#374151;font-weight:700;cursor:pointer">Cancel</button>
+                <button type="button" id="status-reason-ok" style="flex:1;padding:10px;border-radius:10px;border:none;background:${deactivating ? '#f59e0b' : '#10b981'};color:#fff;font-weight:700;cursor:pointer">${deactivating ? 'Make inactive' : 'Make active'}</button>
+            </div></div>`;
+        document.body.appendChild(ov);
+        const box = ov.querySelector('#status-reason-input');
+        setTimeout(() => box.focus(), 50);
+        const close = () => ov.remove();
+        ov.querySelector('#status-reason-cancel').onclick = () => { close(); reject(new Error('Cancelled')); };
+        ov.querySelector('#status-reason-ok').onclick = () => {
+            const v = box.value.trim();
+            if (v.length < 3) { ov.querySelector('#status-reason-err').style.display = 'block'; box.focus(); return; }
+            close(); resolve(v);
+        };
+    });
+}
+
+// Activate / deactivate: reason + the owner's security code (asked only if it is set); the server keeps the history
+async function toggleStudentStatus(id, currentStatus) {
+    const student = studentsData.find(s => s._id === id);
+    let reason;
+    try { reason = await askStatusReason(student, currentStatus); } catch (e) { return; }
     try {
         showLoading(`${currentStatus ? 'Deactivating' : 'Activating'} student...`);
-        
-        // Safely decode the token to get the user's name without assumptions
-        let actorName = 'Admin';
-        const token = localStorage.getItem('token');
-        if (token && !currentStatus) { // Only need to decode if we are deactivating
-            try {
-                const payload = JSON.parse(atob(token.split('.')[1]));
-                if (payload.type === 'staff' && payload.name) {
-                    actorName = payload.name;
-                } else if (payload.type === 'institution') {
-                    actorName = 'Institution Admin';
-                }
-            } catch (e) {
-                console.warn('Could not decode token for user name');
-            }
-        }
-        
-        const payload = { 
-            isActive: !currentStatus,
-            deactivatedBy: !currentStatus ? actorName : null 
-        };
-
-        // making a student active / inactive needs the owner's security code (asked only if it is set)
+        const payload = { isActive: !currentStatus, reason };
         const response = await withSecurityCode(code => apiPut(API_ENDPOINTS.STUDENTS + '/' + id, securityCodeBody(payload, code), true));
         hideLoading();
-        
         if (response.success) {
-            showSuccess(`Student ${actionText}d successfully`);
+            showSuccess(currentStatus ? 'Student made inactive' : 'Student made active again');
             await loadStudents();
             await loadClasses(); // Refresh counts
             await loadClassStatistics();
@@ -861,6 +874,40 @@ async function toggleStudentStatus(id, currentStatus) {
         hideLoading();
         showError(error.message);
     }
+}
+
+// History entries, oldest first. A student made inactive before the history was kept (before Dec 2026)
+// has only "deactivatedBy / deactivatedAt": that is shown as one older entry with no reason.
+function statusHistoryOf(st) {
+    const list = (st.statusHistory || []).slice();
+    if (!list.length && st.isActive === false && st.deactivatedAt) {
+        list.push({ action: 'deactivate', reason: null, old: true, by: { name: st.deactivatedBy || 'Admin' }, at: st.deactivatedAt });
+    }
+    return list;
+}
+
+// Who made the student inactive / active again, when and why
+function showStudentStatusHistory(id) {
+    const st = studentsData.find(s => s._id === id);
+    if (!st) return;
+    const rows = statusHistoryOf(st).reverse().map(h => {
+        const when = h.at ? new Date(h.at).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-';
+        const off = h.action === 'deactivate';
+        return `<div style="padding:10px 0;border-bottom:1px solid #f1f5f9">
+            <div><span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;background:${off ? '#fee2e2' : '#dcfce7'};color:${off ? '#b91c1c' : '#047857'}">${off ? 'Made inactive' : 'Made active'}</span>
+            <span style="font-size:12px;color:#6b7280;margin-left:6px">${when} · by ${escStu(h.by && h.by.name ? h.by.name : 'Admin')}</span></div>
+            <div style="font-size:13px;color:${h.old ? '#6b7280' : '#111827'};margin-top:4px">${h.old ? 'Reason not recorded (made inactive before the history was kept)' : escStu(h.reason || '-')}</div></div>`;
+    }).join('');
+    const ov = document.createElement('div');
+    ov.id = 'status-history-modal';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(17,24,39,.55);display:flex;align-items:center;justify-content:center;padding:20px';
+    ov.innerHTML = `<div style="background:#fff;border-radius:16px;max-width:480px;width:100%;max-height:80vh;overflow:auto;padding:24px;box-shadow:0 20px 60px rgba(0,0,0,.3)">
+        <div style="font-weight:800;font-size:1.1rem;color:#1f2937;margin-bottom:4px">Active / inactive history</div>
+        <div style="font-size:.85rem;color:#6b7280;margin-bottom:8px">${escStu(st.name)} · newest first</div>
+        ${rows || '<div style="color:#6b7280">No changes yet.</div>'}
+        <button type="button" style="margin-top:16px;width:100%;padding:10px;border-radius:10px;border:none;background:#f3f4f6;color:#374151;font-weight:700;cursor:pointer" onclick="this.closest('#status-history-modal').remove()">Close</button></div>`;
+    ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
+    document.body.appendChild(ov);
 }
 
 /* ── "Joins in" on Add Student / bulk upload ──────────────────────────────────────────────────
@@ -924,6 +971,7 @@ async function handleAddStudent(e) {
     const mobileInput  = document.getElementById('student-mobile');
     const dobInput     = document.getElementById('student-dob');
     const addressInput = document.getElementById('student-address');
+    const waInput      = document.getElementById('student-whatsapp');
 
     if (!nameInput || !fatherInput || !classInput || !mobileInput) {
         showError('Form error: Required fields not found');
@@ -947,6 +995,11 @@ async function handleAddStudent(e) {
         showError('Please enter a valid 10-digit mobile number starting with 6-9');
         return;
     }
+    const whatsappNo = waInput ? waInput.value.trim() : '';
+    if (whatsappNo && !validateMobile(whatsappNo)) {
+        showError('WhatsApp number must be 10 digits starting with 6-9 (or leave it empty)');
+        return;
+    }
 
     try {
         showLoading('Adding student...');
@@ -958,6 +1011,7 @@ async function handleAddStudent(e) {
             mobileNo,
             dateOfBirth:   dateOfBirth  || undefined,
             simpleAddress: simpleAddress || undefined,
+            whatsappNo:    whatsappNo || undefined,
             joinsIn:       joinsInValue('student')
         }, true);
         hideLoading();
@@ -980,6 +1034,7 @@ async function handleAddStudent(e) {
             if (response.joinsIn) document.getElementById('student-status-filter').value = 'next';
             const studentMobileInput = document.getElementById('student-mobile');
             if (studentMobileInput) studentMobileInput.classList.remove('phone-valid', 'phone-invalid');
+            if (waInput) waInput.classList.remove('phone-valid', 'phone-invalid');
 
             await loadStudents();
             await loadClasses();
@@ -1013,7 +1068,8 @@ async function editStudent(id) {
 }
 
 async function deleteStudent(id) {
-    if (!confirm('Are you sure you want to delete this student?')) return;
+    const st = studentsData.find(s => s._id === id);
+    if (!confirm(`Delete ${st ? st.name : 'this student'}?\n\nThis cannot be undone. A student with fee records cannot be deleted: make them inactive instead.`)) return;
     try {
         showLoading('Deleting student...');
         const response = await withSecurityCode(code => apiDelete(API_ENDPOINTS.STUDENTS + '/' + id, true, securityCodeHeader(code)));
@@ -1183,6 +1239,11 @@ function openEditModal(type, id, data) {
                     <input type="tel" id="edit-student-mobile" maxlength="10" value="${data.mobileNo || ''}" required class="phone-field">
                 </div>
                 <div class="edit-modal-field">
+                    <label>WhatsApp number (optional)</label>
+                    <input type="tel" id="edit-student-whatsapp" maxlength="10" value="${data.whatsappNo || ''}" placeholder="Only if different from mobile" class="phone-field">
+                </div>
+                <div class="edit-modal-field" style="font-size:12px;color:#6b7280">Saving changes needs the owner's security code (if it is set).</div>
+                <div class="edit-modal-field">
                     <label>Date of Birth</label>
                     <input type="date" id="edit-student-dob" value="${data.dateOfBirth ? data.dateOfBirth.split('T')[0] : ''}">
                 </div>
@@ -1282,17 +1343,23 @@ async function saveEdit() {
                     alert('Please enter a valid 10-digit mobile number');
                     return;
                 }
+                const editWa = (document.getElementById('edit-student-whatsapp')?.value || '').trim();
+                if (editWa && !validateMobile(editWa)) {
+                    alert('WhatsApp number must be 10 digits starting with 6-9 (or leave it empty)');
+                    return;
+                }
                 updatedData = {
                     name:          document.getElementById('edit-student-name').value,
                     fatherName:    document.getElementById('edit-student-father').value,
                     motherName:    document.getElementById('edit-student-mother')?.value.trim()   || undefined,
                     classId:       document.getElementById('edit-student-class').value,
                     mobileNo:      studentMobileInput.value,
+                    whatsappNo:    editWa,
                     dateOfBirth:   document.getElementById('edit-student-dob')?.value             || undefined,
                     simpleAddress: document.getElementById('edit-student-address')?.value.trim()  || undefined
                 };
                 showLoading('Updating student...');
-                // a class change needs the owner's security code (asked only if the server wants it)
+                // any change needs the owner's security code (asked only if the server wants it)
                 response = await withSecurityCode(code => apiPut(API_ENDPOINTS.STUDENTS + '/' + currentEditId, securityCodeBody(updatedData, code), true));
                 hideLoading();
                 if (response.success) {
