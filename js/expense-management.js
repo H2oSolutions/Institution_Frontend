@@ -536,11 +536,36 @@ function loadDue() {
     }
     renderDue();
     renderSchedulesTable();
+    loadDueEntries();
   }).catch(function (e) {
     if (my !== S.dueReq) return;
     $('due-table').innerHTML = emptyBox('Could not load', errMsg(e));
     if ($('t2-schedules-table')) $('t2-schedules-table').innerHTML = '';
   });
+}
+
+// "Dues only" moved here from Expenses Paid: the due entries made in the chosen month (head + search filters apply)
+function loadDueEntries() {
+  if (!$('due-ent-table')) return;
+  var m = S.dueMonth || thisMonth();
+  var y = +m.slice(0, 4), mo = +m.slice(5, 7);
+  var last = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  var p = { type: 'due', from: m + '-01', to: m + '-' + String(last).padStart(2, '0'), headId: $('due-head').value, q: ($('due-q') ? $('due-q').value.trim() : ''), limit: 200, page: 1 };
+  var my = S.dueEntReq = (S.dueEntReq || 0) + 1;
+  $('due-ent-month').textContent = monthLabel(m);
+  $('due-ent-table').innerHTML = '<div class="empty"><span class="spin"></span>Loading…</div>';
+  aGet('/entries', p).then(function (r) {
+    if (my !== S.dueEntReq) return;
+    S.dueEntRows = r.data || [];
+    var tot = (r.totals && r.totals.due) || 0;
+    $('due-ent-sub').textContent = S.dueEntRows.length
+      ? S.dueEntRows.length + ' due entr' + (S.dueEntRows.length === 1 ? 'y' : 'ies') + ' · ' + inr(tot) + (r.scope === 'mine' ? ' · only the entries you made' : '')
+      : 'Every due entry (one-time and automatic) made in this month.';
+    $('due-ent-table').innerHTML = S.dueEntRows.length
+      ? '<table><thead><tr><th>Sr. No.</th><th>Date</th><th>Head</th><th>Description</th><th>Type</th><th class="n">Amount</th><th>Advised by</th><th>Entered by</th><th>Remarks</th><th class="no-print"></th></tr></thead><tbody>' +
+        S.dueEntRows.map(entRowHtml).join('') + '</tbody></table>'
+      : emptyBox('No dues entered in ' + monthLabel(m), 'Use “+ Add due” above, or pick another month.');
+  }).catch(function (e) { if (my !== S.dueEntReq) return; $('due-ent-table').innerHTML = emptyBox('Could not load the dues', errMsg(e)); });
 }
 
 function renderDue() {
@@ -1109,26 +1134,29 @@ function renderEntries(r) {
     return;
   }
   $('ent-table').innerHTML = '<table><thead><tr><th>Sr. No.</th><th>Date</th><th>Head</th><th>Description</th><th>Type</th><th class="n">Amount</th><th>Advised by</th><th>Entered by</th><th>Remarks</th><th class="no-print"></th></tr></thead><tbody>' +
-    S.entRows.map(function (e) {
-      var rev = e.status === 'reversed';
-      var small = [e.mode ? e.mode.toUpperCase() : '', e.reference || ''].filter(Boolean).join(' · ');
-      var remarks = (e.remark ? esc(e.remark) : '') + (rev ? '<span class="sm-t" style="color:var(--red)">Reversed: ' + esc(e.reversedReason || '') + '</span>' : '');
-      var hasBill = !!(e.attachment && (e.attachment.name || e.attachment.mimeType));
-      var acts = '';
-      if (hasBill) acts += '<button class="btn ghost sm" type="button" data-act="view-bill" data-id="' + esc(e._id) + '">📎 Bill</button> ';
-      if (e.type !== 'due') acts += '<button class="btn ghost sm" type="button" data-act="receipt" data-id="' + esc(e._id) + '">Receipt</button> ';
-      acts += '<button class="btn ghost sm" type="button" data-act="audit" data-id="' + esc(e._id) + '">History</button>';
-      if (can(3) && !rev) acts += ' <button class="btn ghost sm" type="button" data-act="edit-entry" data-id="' + esc(e._id) + '">Edit</button> <button class="btn danger sm" type="button" data-act="reverse-entry" data-id="' + esc(e._id) + '">Reverse</button>';
-      return '<tr' + (rev ? ' class="rev"' : '') + '><td class="keep"><b>' + esc(e.voucherNo) + '</b></td>' +
-        '<td>' + esc(fmtD(e.entryDate)) + '<span class="sm-t">' + esc(fmtT(e.entryDate)) + '</span></td>' +
-        '<td><b>' + esc(e.headName) + '</b>' + (e.forMonth ? '<span class="sm-t">' + esc(monthLabel(e.forMonth)) + '</span>' : '') + '</td>' +
-        '<td><b>' + esc(descOf(e)) + '</b>' + (small ? '<span class="sm-t">' + esc(small) + '</span>' : '') + '</td>' +
-        '<td class="keep"><span class="pill ' + esc(e.type) + '">' + esc(typeLabel(e.type)) + '</span>' + (e.source === 'auto' ? '<span class="sm-t">auto</span>' : '') + '</td>' +
-        '<td class="n"><b>' + num(e.amount) + '</b></td><td>' + esc(e.advisedByName || '–') + '</td><td>' + who(e.enteredBy) + '</td><td>' + remarks + '</td><td class="keep no-print"><div class="acts-row">' + acts + '</div></td></tr>';
-    }).join('') + '</tbody></table>';
+    S.entRows.map(entRowHtml).join('') + '</tbody></table>';
   $('ent-pager').innerHTML = '<span>Page ' + S.ent.page + ' of ' + S.ent.pages + '</span><span>' +
     '<button class="btn ghost sm" type="button" data-act="ent-prev"' + (S.ent.page <= 1 ? ' disabled' : '') + '>← Newer</button> ' +
     '<button class="btn ghost sm" type="button" data-act="ent-next"' + (S.ent.page >= S.ent.pages ? ' disabled' : '') + '>Older →</button></span>';
+}
+
+// one row of the payment list / dues list
+function entRowHtml(e) {
+  var rev = e.status === 'reversed';
+  var small = [e.mode ? e.mode.toUpperCase() : '', e.reference || ''].filter(Boolean).join(' · ');
+  var remarks = (e.remark ? esc(e.remark) : '') + (rev ? '<span class="sm-t" style="color:var(--red)">Reversed: ' + esc(e.reversedReason || '') + '</span>' : '');
+  var hasBill = !!(e.attachment && (e.attachment.name || e.attachment.mimeType));
+  var acts = '';
+  if (hasBill) acts += '<button class="btn ghost sm" type="button" data-act="view-bill" data-id="' + esc(e._id) + '">📎 Bill</button> ';
+  if (e.type !== 'due') acts += '<button class="btn ghost sm" type="button" data-act="receipt" data-id="' + esc(e._id) + '">Receipt</button> ';
+  acts += '<button class="btn ghost sm" type="button" data-act="audit" data-id="' + esc(e._id) + '">History</button>';
+  if (can(3) && !rev) acts += ' <button class="btn ghost sm" type="button" data-act="edit-entry" data-id="' + esc(e._id) + '">Edit</button> <button class="btn danger sm" type="button" data-act="reverse-entry" data-id="' + esc(e._id) + '">Reverse</button>';
+  return '<tr' + (rev ? ' class="rev"' : '') + '><td class="keep"><b>' + esc(e.voucherNo) + '</b></td>' +
+    '<td>' + esc(fmtD(e.entryDate)) + '<span class="sm-t">' + esc(fmtT(e.entryDate)) + '</span></td>' +
+    '<td><b>' + esc(e.headName) + '</b>' + (e.forMonth ? '<span class="sm-t">' + esc(monthLabel(e.forMonth)) + '</span>' : '') + '</td>' +
+    '<td><b>' + esc(descOf(e)) + '</b>' + (small ? '<span class="sm-t">' + esc(small) + '</span>' : '') + '</td>' +
+    '<td class="keep"><span class="pill ' + esc(e.type) + '">' + esc(typeLabel(e.type)) + '</span>' + (e.source === 'auto' ? '<span class="sm-t">auto</span>' : '') + '</td>' +
+    '<td class="n"><b>' + num(e.amount) + '</b></td><td>' + esc(e.advisedByName || '–') + '</td><td>' + who(e.enteredBy) + '</td><td>' + remarks + '</td><td class="keep no-print"><div class="acts-row">' + acts + '</div></td></tr>';
 }
 
 function showBillImage(id) {
@@ -1163,8 +1191,9 @@ function showAudit(id) {
   }).catch(function (err) { toast(errMsg(err), 'error'); });
 }
 
+function anyEntry(id) { return byId(S.entRows || [], id) || byId(S.dueEntRows || [], id); }
 function editEntry(id) {
-  var e = byId(S.entRows, id); if (!e) return;
+  var e = anyEntry(id); if (!e) return;
   var fields = [{ key: 'description', label: 'Description', value: e.description || '' }, { key: 'amount', label: 'Amount (₹)', value: e.amount }];
   fields.push({ key: 'headId', label: 'Head', type: 'select', value: e.headId, options: S.heads.map(function (h) { return { v: h._id, t: h.name }; }) });
   if (e.type === 'paid') fields.push({ key: 'mode', label: 'Mode', type: 'select', value: e.mode || 'cash', options: ['cash', 'bank', 'upi', 'cheque', 'other'].map(function (m) { return { v: m, t: m.toUpperCase() }; }) });
@@ -1201,7 +1230,7 @@ function editEntry(id) {
 }
 
 function reverseEntry(id) {
-  var e = byId(S.entRows, id); if (!e) return;
+  var e = anyEntry(id); if (!e) return;
   var isAuto = e.source === 'auto' && e.scheduleId;
   var fields = [
     { key: 'reason', label: 'Reason (required)', type: 'textarea', value: '' }
@@ -1265,6 +1294,24 @@ function setLedView(v) {
   for (var i = 0; i < btns.length; i++) btns[i].setAttribute('aria-pressed', btns[i].dataset.view === v ? 'true' : 'false');
   $('l-head-wrap').hidden = v !== 'head';
   loadLedger();
+}
+
+// By head: choosing a head shows its latest 10 entries (From is set to the 10th latest entry's date,
+// To = today). The dates stay editable; changing them reloads with the new range.
+function istYmd(d) { return new Date(d).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }); }
+function ledgerLatest10(hid) {
+  return aGet('/entries', { headId: hid, limit: 10, page: 1 }).then(function (r) {
+    var rows = r.data || [];
+    if (rows.length) $('l-from').value = istYmd(rows[rows.length - 1].entryDate);
+    $('l-to').value = todayYmd();
+  }).catch(function () { /* keep the dates as they are */ });
+}
+function openHeadLedger() {
+  var hid = $('l-head').value;
+  if (!hid || S.ledView !== 'head') return loadLedger();
+  var my = ++S.ledReq;
+  $('led-body').innerHTML = '<div class="card empty"><span class="spin"></span>Loading…</div>';
+  return ledgerLatest10(hid).then(function () { if (my === S.ledReq) loadLedger(); });
 }
 
 function loadLedger() {
@@ -1352,7 +1399,8 @@ function renderLedger() {
             (canDrill ? '<td class="keep no-print" style="text-align:right"><button class="btn ghost sm" type="button" data-act="open-head-ledger" data-id="' + esc(r.headId) + '">Full ledger</button></td>' : '') + '</tr>';
         }).join('') +
         '</tbody><tfoot><tr><td>Total</td><td class="n">' + num(totDue) + '</td><td class="n">' + num(totPaid) + '</td><td class="n">' + num(totAdj) + '</td><td class="n">' + num(totSpent) + '</td><td class="n">' + num(totBal) + '</td>' + (canDrill ? '<td class="no-print"></td>' : '') + '</tr></tfoot></table></div>'
-      : emptyBox('No entries in this period', 'Nothing has been recorded against any head yet.')) + '</div>';
+      : emptyBox('No entries in this period', 'Nothing has been recorded against any head yet.')) + '</div>' +
+      '<div class="card" style="margin-top:18px"><h2>Latest 10 entries</h2><p class="sub">The 10 most recent entries across all heads (any date). Pick a head above for its full statement.</p><div class="tw" id="led-latest"><div class="empty"><span class="spin"></span>Loading…</div></div></div>';
   } else {
     html += (d.scope === 'mine' ? '<div class="banner">Showing only the entries you made yourself.</div>' : '') +
       '<div class="card"><h2>Cash book</h2><p class="sub">Who recorded what. Reversed entries are not counted. ' + esc(periodText()) + '</p>' +
@@ -1367,6 +1415,21 @@ function renderLedger() {
       '</div><div id="cash-detail" style="margin-top:18px"></div>';
   }
   $('led-body').innerHTML = html;
+  if ($('led-latest')) {
+    var myL = S.ledReq;
+    aGet('/entries', { limit: 10, page: 1 }).then(function (r) {
+      if (myL !== S.ledReq || !$('led-latest')) return;
+      var rows = r.data || [];
+      $('led-latest').innerHTML = rows.length
+        ? '<table><thead><tr><th>Sr. No.</th><th>Date</th><th>Head</th><th>Description</th><th>Type</th><th class="n">Amount</th><th>Entered by</th></tr></thead><tbody>' +
+          rows.map(function (e) {
+            return '<tr' + (e.status === 'reversed' ? ' class="rev"' : '') + '><td class="keep"><b>' + esc(e.voucherNo) + '</b></td><td>' + esc(fmtD(e.entryDate)) + '<span class="sm-t">' + esc(fmtT(e.entryDate)) + '</span></td>' +
+              '<td><b>' + esc(e.headName) + '</b></td><td>' + esc(descOf(e)) + '</td><td class="keep"><span class="pill ' + esc(e.type) + '">' + esc(typeLabel(e.type)) + '</span></td>' +
+              '<td class="n"><b>' + num(e.amount) + '</b></td><td>' + who(e.enteredBy) + '</td></tr>';
+          }).join('') + '</tbody></table>'
+        : emptyBox('No entries yet', 'Entries appear here as soon as they are recorded.');
+    }).catch(function (e) { if ($('led-latest')) $('led-latest').innerHTML = emptyBox('Could not load', errMsg(e)); });
+  }
 }
 
 function cashDrill(key) {
@@ -1895,7 +1958,10 @@ var ACTIONS = {
     setTimeout(function () {
       S.ledView = 'head';
       $('l-head').value = el.dataset.id;
-      setLedView('head');
+      var btns = document.querySelectorAll('#led-view button');
+      for (var i = 0; i < btns.length; i++) btns[i].setAttribute('aria-pressed', btns[i].dataset.view === 'head' ? 'true' : 'false');
+      $('l-head-wrap').hidden = false;
+      openHeadLedger();
     }, 150);
   },
   'ledger-all-heads': function () {
@@ -1944,8 +2010,9 @@ function wireEvents() {
   $('due-presets').addEventListener('click', function (e) { var b = e.target.closest('button[data-preset]'); if (b) setDueMonth(b.dataset.preset); });
   $('due-report').addEventListener('click', exportDueReport);
   if ($('due-print')) $('due-print').addEventListener('click', printDue);
-  $('due-head').addEventListener('change', function () { renderDue(); renderSchedulesTable(); });
+  $('due-head').addEventListener('change', function () { renderDue(); renderSchedulesTable(); loadDueEntries(); });
   if ($('due-q')) $('due-q').addEventListener('input', function () { renderDue(); renderSchedulesTable(); });
+  if ($('due-q')) $('due-q').addEventListener('input', debounce(loadDueEntries, 350));
   $('due-add-onetime').addEventListener('click', function () { openOneTimeDueModal(); });
   $('due-add-auto').addEventListener('click', function () { openAutoDueModal(); });
 
@@ -1966,7 +2033,8 @@ function wireEvents() {
 
   // tab 4
   $('led-view').addEventListener('click', function (e) { var b = e.target.closest('button[data-view]'); if (b && !b.disabled) setLedView(b.dataset.view); });
-  ['l-head', 'l-from', 'l-to'].forEach(function (id) { $(id).addEventListener('change', loadLedger); });
+  $('l-head').addEventListener('change', openHeadLedger);
+  ['l-from', 'l-to'].forEach(function (id) { $(id).addEventListener('change', loadLedger); });
   $('l-print').addEventListener('click', printLedger);
   $('l-export').addEventListener('click', exportExcel);
 }

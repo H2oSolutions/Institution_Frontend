@@ -494,6 +494,9 @@ tfoot td{font-weight:800;border-top:2px solid var(--indigo-line);border-bottom:0
   border:1px solid var(--border2);white-space:nowrap;
 }
 .pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+/* bigger type badge in the payment and dues lists, easy to read at a glance */
+#ent-table .pill,#due-ent-table .pill{font-size:14px;padding:7px 16px;gap:8px}
+#ent-table .pill::before,#due-ent-table .pill::before{width:8px;height:8px}
 .pill.due{background:var(--sky-soft);color:#0369a1;border-color:var(--sky-line)}
 .pill.paid,.pill.cleared{background:var(--brand-soft);color:var(--brand-ink);border-color:var(--brand-line)}
 .pill.adjustment,.pill.part,.pill.advance{background:var(--amber-bg);color:var(--amber);border-color:#fde68a}
@@ -685,6 +688,12 @@ tfoot td{font-weight:800;border-top:2px solid var(--indigo-line);border-bottom:0
       <div class="tw" id="due-table"></div>
     </div>
 
+    <div class="card" style="margin-top:18px" id="due-ent-card">
+      <h2 style="margin:0">Dues entered in <span id="due-ent-month">this month</span></h2>
+      <p class="sub" id="due-ent-sub" style="margin:3px 0 12px">Every due entry (one-time and automatic) made in this month. Edit, reverse or see the history of any due here.</p>
+      <div class="tw" id="due-ent-table"></div>
+    </div>
+
     <div class="card no-print" style="margin-top:18px" id="t2-schedules-card">
       <div style="margin-bottom:12px">
         <h2 style="margin:0">Automatic monthly dues (Schedules)</h2>
@@ -784,7 +793,6 @@ tfoot td{font-weight:800;border-top:2px solid var(--indigo-line);border-bottom:0
           <label class="fld">Show
             <select class="in" id="e-type">
               <option value="money" selected>Money paid (payments + adjustments)</option>
-              <option value="due">Dues only</option>
               <option value="paid">Cash / bank payments only</option>
               <option value="adjustment">Adjustments only</option>
               <option value="">Everything</option>

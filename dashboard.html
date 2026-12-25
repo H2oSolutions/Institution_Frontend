@@ -182,6 +182,82 @@
         .banner-btn.indigo  { background: #4f46e5; }
         .banner-btn.indigo:hover { background: #4338ca; }
 
+        /* Security code + Report emails: two compact tiles side by side; details open in a popup */
+        .dash-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: var(--space-6) 0; align-items: stretch; }
+        .dash-tiles > #security-banner, .dash-tiles > #report-emails-card { margin: 0 !important; cursor: pointer; transition: transform .15s, box-shadow .15s; }
+        .dash-tiles > #security-banner:hover, .dash-tiles > #report-emails-card:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(15,23,42,.10); }
+        .tile-more { display: inline-block; margin-top: 8px; font-size: .82rem; font-weight: 800; opacity: .85; text-decoration: underline; }
+        @media (max-width: 860px) { .dash-tiles { grid-template-columns: 1fr; } }
+        .tile-modal { position: fixed; inset: 0; z-index: 9000; background: rgba(15,23,42,.55); display: none; align-items: center; justify-content: center; padding: 20px; }
+        .tile-modal.show { display: flex; }
+        .tile-modal .tile-box { background: #fff; border-radius: 18px; max-width: 680px; width: 100%; max-height: 86vh; overflow: auto; padding: 22px 24px; box-shadow: 0 24px 70px rgba(0,0,0,.3); position: relative; }
+        .tile-modal .tile-x { position: absolute; top: 12px; right: 14px; border: none; background: #f1f5f9; width: 32px; height: 32px; border-radius: 50%; font-size: 16px; cursor: pointer; color: #334155; }
+        .tile-modal h3 { margin: 0 34px 4px 0; font-size: 1.2rem; color: #0f172a; }
+        .tile-modal .tile-sub { font-size: .9rem; color: #475569; margin-bottom: 14px; }
+        .tile-modal .tile-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; flex-wrap: wrap; }
+        #sec-details-modal #sec-history { display: block !important; border-top: 1px solid #e2e8f0; color: #0f172a; }
+        #re-details-modal { color: #0c4a6e; }
+        /* sent reports: one card each, which addresses got it */
+        .rep-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 16px 0 8px; flex-wrap: wrap; }
+        .rep-head .re-hist-title { margin: 0; }
+        .rep-filter { display: inline-flex; background: #f1f5f9; border-radius: 999px; padding: 3px; gap: 2px; }
+        .rep-filter button { border: none; background: none; padding: 5px 12px; border-radius: 999px; font-weight: 700; font-size: .78rem; color: #475569; cursor: pointer; }
+        .rep-filter button.on { background: #fff; color: #0369a1; box-shadow: 0 1px 4px rgba(15,23,42,.12); }
+        .rep-list { display: grid; gap: 10px; }
+        .rep-card { border: 1px solid #e2e8f0; border-left: 5px solid #10b981; border-radius: 12px; padding: 12px 14px; background: #fff; }
+        .rep-card.partial { border-left-color: #f59e0b; } .rep-card.failed { border-left-color: #ef4444; } .rep-card.sending { border-left-color: #38bdf8; }
+        .rep-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .rep-kind { font-size: .7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; padding: 3px 9px; border-radius: 999px; }
+        .rep-kind.daily { background: #e0f2fe; color: #0369a1; } .rep-kind.monthly { background: #ede9fe; color: #6d28d9; }
+        .rep-period { font-weight: 800; color: #0f172a; font-size: .98rem; }
+        .rep-status { margin-left: auto; font-size: .75rem; font-weight: 800; padding: 3px 10px; border-radius: 999px; }
+        .rep-status.sent { background: #dcfce7; color: #047857; } .rep-status.partial { background: #fef3c7; color: #92400e; }
+        .rep-status.failed { background: #fee2e2; color: #b91c1c; } .rep-status.sending { background: #e0f2fe; color: #0369a1; }
+        .rep-stats { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; font-size: .84rem; color: #334155; }
+        .rep-stats b { color: #0f172a; }
+        .rep-to { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+        .rep-to span { font-size: .78rem; font-weight: 700; padding: 3px 9px; border-radius: 8px; word-break: break-all; }
+        .rep-to .ok { background: #ecfdf5; color: #047857; border: 1px solid #bbf7d0; }
+        .rep-to .bad { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+        .rep-when { font-size: .76rem; color: #64748b; margin-top: 7px; }
+        .rep-err { font-size: .78rem; color: #b91c1c; margin-top: 5px; }
+        .rep-more { display: block; width: 100%; margin-top: 10px; padding: 9px; border: 1px dashed #7dd3fc; background: #f0f9ff; color: #0369a1; font-weight: 800; border-radius: 10px; cursor: pointer; }
+        .rep-empty { font-size: .86rem; color: #64748b; padding: 10px 0; }
+
+        /* Report emails (daily / monthly fee report) */
+        #report-emails-card { background: linear-gradient(135deg,#eff6ff,#e0f2fe); border: 2px solid #38bdf8; border-radius: 16px; padding: 16px 24px; margin: var(--space-6) 0; color: #0c4a6e; }
+        #report-emails-card .re-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+        #report-emails-card .re-title { font-size: 1.15rem; font-weight: 800; color: #075985; }
+        #report-emails-card .re-sub { font-size: .9rem; color: #0369a1; margin-top: 4px; }
+        #report-emails-card .re-summary { margin-top: 8px; font-size: .9rem; font-weight: 700; color: #0f172a; }
+        #report-emails-card .re-summary .warn { color: #b45309; } #report-emails-card .re-summary .red { color: #b91c1c; }
+        .re-note { margin-top: 10px; padding: 8px 12px; border-radius: 10px; font-size: .85rem; font-weight: 700; }
+        .re-note.warn { background: #fef3c7; color: #92400e; }
+        .re-note.red { background: #fee2e2; color: #991b1b; }
+        .re-list { margin-top: 12px; display: grid; gap: 8px; }
+        .re-row { display: flex; align-items: center; gap: 10px; background: rgba(255,255,255,.75); border: 1px solid #bae6fd; border-radius: 12px; padding: 10px 14px; flex-wrap: wrap; }
+        .re-mail { font-weight: 800; color: #0f172a; flex: 1; min-width: 180px; word-break: break-all; }
+        .re-meta { font-size: .78rem; color: #64748b; font-weight: 500; display: block; }
+        .re-btn { border: none; border-radius: 9px; padding: 6px 12px; font-weight: 700; font-size: .82rem; cursor: pointer; background: #e0f2fe; color: #0369a1; }
+        .re-btn.del { background: #fee2e2; color: #b91c1c; }
+        .re-empty { font-size: .9rem; color: #475569; background: rgba(255,255,255,.6); border: 1px dashed #7dd3fc; border-radius: 12px; padding: 12px 14px; }
+        .re-hist-title { font-weight: 800; font-size: .88rem; margin: 14px 0 6px; color: #075985; }
+        .re-hist-row { display: flex; gap: 10px; flex-wrap: wrap; font-size: .82rem; padding: 4px 0; border-top: 1px dashed #bae6fd; align-items: baseline; }
+        .re-chip { padding: 1px 8px; border-radius: 999px; font-size: .74rem; font-weight: 800; background: #fff; }
+        .re-chip.add { color: #047857; } .re-chip.edit { color: #4338ca; } .re-chip.delete { color: #b91c1c; }
+        .re-more { background: none; border: none; color: #0369a1; font-weight: 700; cursor: pointer; padding: 4px 0; font-size: .82rem; text-decoration: underline; }
+        #re-modal { position: fixed; inset: 0; z-index: 9999; background: rgba(15,23,42,.55); display: none; align-items: center; justify-content: center; padding: 20px; }
+        #re-modal.show { display: flex; }
+        #re-modal .re-box { background: #fff; border-radius: 16px; max-width: 420px; width: 100%; padding: 24px; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+        #re-modal h3 { margin: 0 0 6px; font-size: 1.1rem; color: #0f172a; }
+        #re-modal p { margin: 0 0 14px; font-size: .86rem; color: #64748b; }
+        #re-modal label { display: block; font-weight: 700; font-size: .84rem; color: #334155; margin: 10px 0 5px; }
+        #re-modal input, #re-modal textarea { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 2px solid #e2e8f0; border-radius: 10px; font: inherit; font-size: .95rem; }
+        #re-modal textarea { min-height: 70px; resize: vertical; }
+        #re-modal .re-err { display: none; color: #b91c1c; font-weight: 700; font-size: .82rem; margin-top: 8px; }
+        #re-modal .re-actions { display: flex; gap: 10px; margin-top: 16px; }
+        #re-modal .re-actions button { flex: 1; padding: 10px; border: none; border-radius: 10px; font-weight: 800; cursor: pointer; }
+
         /* Security banner state colours — green = protected, red = unprotected */
         #security-banner.sec-loading { background: linear-gradient(135deg,#f3f4f6,#e5e7eb); border-color: #9ca3af; }
         #security-banner.sec-loading .banner-text,
@@ -211,14 +287,17 @@
         .sec-hist-more { background: none; border: none; font-weight: 700; cursor: pointer; padding: 6px 0 0; font-family: inherit; color: inherit; text-decoration: underline; }
 
         #security-modal {
-            display: none; position: fixed; inset: 0; z-index: 1000;
+            display: none; position: fixed; inset: 0; z-index: 9500;   /* above the sticky header */
             background: rgba(17,24,39,0.55); align-items: center; justify-content: center; padding: 20px;
+            overflow-y: auto; overscroll-behavior: contain;
         }
         #security-modal.show { display: flex; }
         .sm-box {
             background: white; border-radius: 20px; max-width: 420px; width: 100%;
             padding: 32px; box-shadow: 0 20px 60px rgba(0,0,0,0.3); position: relative;
+            margin: auto; max-height: calc(100vh - 40px); overflow-y: auto;   /* never cut off: scrolls inside */
         }
+        @media (max-height: 760px) { .sm-box { padding: 22px 24px; } .sm-box p.sm-desc { margin-bottom: 12px; } }
         .sm-box h3 { margin: 0 0 6px; color: var(--gray-900); font-size: 1.3rem; }
         .sm-box p.sm-desc { color: var(--gray-600); font-size: 0.9rem; margin: 0 0 20px; line-height: 1.5; }
         .sm-close { position: absolute; top: 18px; right: 18px; cursor: pointer; font-size: 1.2rem; color: var(--gray-400); }
@@ -463,14 +542,67 @@
             </div>
         </div>
 
-                <!-- Fee Delete/Edit Protection -->
-        <div id="security-banner" class="sec-loading">
+        <!-- Security code + Report emails: compact tiles side by side; tap a tile for the details -->
+        <div class="dash-tiles">
+        <!-- Fee Delete/Edit Protection -->
+        <div id="security-banner" class="sec-loading" onclick="openTile('sec')" role="button" tabindex="0" title="Tap to see the history">
             <div>
                 <div class="banner-text indigo">🔒 <span id="sec-status-headline">Loading protection status…</span></div>
                 <div class="banner-sub indigo" id="sec-status-sub"></div>
+                <span class="tile-more banner-sub">History ›</span>
             </div>
-            <button class="banner-btn indigo" id="sec-action-btn" onclick="openSecurityModal()" style="display:none;">Set Code</button>
-            <div id="sec-history" style="flex-basis:100%; display:none;"></div>
+            <button class="banner-btn indigo" id="sec-action-btn" onclick="event.stopPropagation();openSecurityModal()" style="display:none;">Set Code</button>
+        </div>
+
+        <!-- Report emails: daily (12:01 AM, day before) and monthly (1st) fee reports -->
+        <div id="report-emails-card" style="display:none" onclick="openTile('re')" role="button" tabindex="0" title="Tap to manage the emails">
+            <div class="re-head">
+                <div>
+                    <div class="re-title">📧 Report emails</div>
+                    <div class="re-sub">Daily fee report at 12:01 AM and a monthly summary on the 1st.</div>
+                    <div class="re-summary" id="re-summary"></div>
+                    <span class="tile-more">Manage ›</span>
+                </div>
+                <button type="button" class="banner-btn" id="re-add-btn" style="background:#0284c7" onclick="event.stopPropagation();reOpen('add')">+ Add email</button>
+            </div>
+        </div>
+        </div>
+
+        <!-- Details popups for the two tiles -->
+        <div id="sec-details-modal" class="tile-modal" onclick="if(event.target===this)closeTile('sec')">
+            <div class="tile-box">
+                <button type="button" class="tile-x" onclick="closeTile('sec')" aria-label="Close">✕</button>
+                <h3>🔒 Fee Delete Protection</h3>
+                <div class="tile-sub" id="sec-details-sub"></div>
+                <div id="sec-history" style="display:none;"></div>
+                <div class="tile-actions"><button type="button" class="banner-btn indigo" id="sec-details-btn" onclick="closeTile('sec');openSecurityModal()">Change Code</button></div>
+            </div>
+        </div>
+        <div id="re-details-modal" class="tile-modal" onclick="if(event.target===this)closeTile('re')">
+            <div class="tile-box">
+                <button type="button" class="tile-x" onclick="closeTile('re')" aria-label="Close">✕</button>
+                <h3>📧 Report emails</h3>
+                <div class="tile-sub">Fee collection report every day at 12:01 AM (for the day before) and a summary of the month on the 1st. Up to 4 emails. Adding, changing or removing needs your security code and a remark.</div>
+                <div id="re-notes"></div>
+                <div class="re-list" id="re-list"></div>
+                <div class="tile-actions" style="justify-content:flex-start"><button type="button" class="banner-btn" id="re-add-btn2" style="background:#0284c7" onclick="reOpen('add')">+ Add email</button></div>
+                <div id="re-recent"></div>
+                <div id="re-history"></div>
+            </div>
+        </div>
+        <div id="re-modal">
+            <div class="re-box">
+                <h3 id="re-m-title">Add report email</h3>
+                <p id="re-m-desc">Needs your security code and a remark. The change is kept in the history.</p>
+                <div id="re-m-email-wrap"><label for="re-m-email">Email</label><input type="email" id="re-m-email" maxlength="120" placeholder="e.g. principal@school.com" autocomplete="off"></div>
+                <label for="re-m-remark">Remark *</label>
+                <textarea id="re-m-remark" maxlength="200" placeholder="e.g. Accounts head wants the daily report"></textarea>
+                <div class="re-err" id="re-m-err"></div>
+                <div class="re-actions">
+                    <button type="button" style="background:#f1f5f9;color:#334155" onclick="reClose()">Cancel</button>
+                    <button type="button" id="re-m-ok" style="background:#0284c7;color:#fff" onclick="reSubmit()">Save</button>
+                </div>
+            </div>
         </div>
 
         <!-- Security Modal -->
@@ -761,6 +893,7 @@
 <script src="js/utils.js"></script>
 <script src="js/api.js"></script>
 <script src="js/session-switch.js"></script>
+<script src="js/security-code.js"></script>
 <script>
 // ══════════════════════════════════════════════════════════
 //  INIT
@@ -776,6 +909,7 @@ document.addEventListener('DOMContentLoaded', function() {
     loadSubscriptionStatus();
         loadPaymentSetupStatus();
     loadDeleteProtectionStatus();
+    loadReportEmails();
 });
 
 // ══════════════════════════════════════════════════════════
@@ -1047,6 +1181,176 @@ function showSuccess(msg) { hideMessages(); const el=document.getElementById('su
 function hideMessages() { ['error-message','success-message','loading'].forEach(id=>document.getElementById(id)?.classList.remove('show')); document.getElementById('message-overlay')?.classList.remove('show'); }
 function checkAuth() { if(!localStorage.getItem('token')){window.location.href='login.html';return false;} return true; }
 function logout() { if(confirm('Are you sure you want to logout?')){ localStorage.removeItem('token'); localStorage.removeItem('userType'); localStorage.removeItem('institutionCode'); window.location.href='index.html'; } }
+
+// ══════════════════════════════════════════════════════════
+//  REPORT EMAILS (daily 12:01 AM + monthly on the 1st)
+//  Add / edit / remove needs the security code and a remark (CEO). No on/off switch.
+// ══════════════════════════════════════════════════════════
+const RE_URL = API_BASE_URL + '/report-emails';
+let reData = null, reMode = null, reId = null, reShowAll = false;
+function reEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function reWhen(d) { return new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }); }
+async function loadReportEmails() {
+    if (localStorage.getItem('userType') === 'staff') return;
+    try {
+        const res = await apiGet(RE_URL, true);
+        if (!res.success) throw new Error(res.message);
+        reData = res.data;
+        renderReportEmails();
+    } catch (e) { console.error('loadReportEmails:', e); }
+}
+function renderReportEmails() {
+    const d = reData; if (!d) return;
+    document.getElementById('report-emails-card').style.display = 'block';
+    const full = d.emails.length >= d.max;
+    ['re-add-btn', 're-add-btn2'].forEach(id => {
+        const addBtn = document.getElementById(id); if (!addBtn) return;
+        addBtn.disabled = full; addBtn.style.opacity = full ? .5 : 1;
+        addBtn.title = full ? 'Up to ' + d.max + ' emails. Remove one to add another.' : '';
+    });
+    // tile summary: how many emails + the last report, and anything stopping the emails
+    const last = (d.recent || [])[0];
+    const STS = { sent: 'sent', partial: 'sent to some', failed: 'not sent yet', sending: 'sending' };
+    let sum = d.emails.length ? d.emails.length + ' email' + (d.emails.length === 1 ? '' : 's') : 'No emails yet';
+    if (last) sum += ' · last ' + (last.kind === 'monthly' ? 'monthly' : 'daily') + ' report ' + (STS[last.status] || last.status) + ' (' + reEsc(last.period) + ')';
+    if (!d.protectionOn) sum += '<br><span class="red">Set the security code first</span>';
+    else if (!d.feeActive) sum += '<br><span class="warn">Paused: Fee Management is not active</span>';
+    document.getElementById('re-summary').innerHTML = sum;
+    let notes = '';
+    if (!d.feeActive) notes += '<div class="re-note warn">Emails are sent only while Fee Management is active. They start again when the plan is active.</div>';
+    if (!d.protectionOn) notes += '<div class="re-note red">Set the security code first (Fee Delete Protection, above). Adding or changing report emails needs it.</div>';
+    document.getElementById('re-notes').innerHTML = notes;
+    document.getElementById('re-list').innerHTML = d.emails.length
+        ? d.emails.map(e => '<div class="re-row"><span class="re-mail">' + reEsc(e.email) + '<span class="re-meta">Added ' + reWhen(e.addedAt) + '</span></span>' +
+            '<button type="button" class="re-btn" onclick="reOpen(\'edit\',\'' + e._id + '\')">Edit</button>' +
+            '<button type="button" class="re-btn del" onclick="reOpen(\'delete\',\'' + e._id + '\')">Remove</button></div>').join('')
+        : '<div class="re-empty">No report emails yet. Add the email where the daily and monthly fee report should go (not the registered email unless you add it here).</div>';
+    renderReportLogs();
+    const h = d.history || [];
+    const ACT = { add: 'Added', edit: 'Changed', delete: 'Removed' };
+    const vis = reShowAll ? h : h.slice(0, 5);
+    document.getElementById('re-history').innerHTML = h.length
+        ? '<div class="re-hist-title">📜 History</div>' + vis.map(x => '<div class="re-hist-row"><span style="font-weight:700">' + reWhen(x.at) + '</span><span class="re-chip ' + x.action + '">' + ACT[x.action] + '</span>' +
+            '<span>' + (x.action === 'edit' ? reEsc(x.oldEmail) + ' → ' + reEsc(x.email) : reEsc(x.email)) + '</span><span style="color:#475569">· ' + reEsc(x.remark || '') + ' · by ' + reEsc(x.by && x.by.name || 'Admin') + '</span></div>').join('') +
+          (h.length > 5 ? '<button type="button" class="re-more" onclick="reShowAll=!reShowAll;renderReportEmails()">' + (reShowAll ? 'Show less' : 'Show all (' + h.length + ')') + '</button>' : '')
+        : '';
+}
+// ── Sent reports: last 5 in the popup; "Show all" loads every report, 20 at a time ──
+let repAll = null;            // null = showing the last 5; else { logs, page, pages, total, kind }
+const REP_MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+function repPeriod(l) {
+    const p = String(l.period || '').split('-').map(Number);
+    return l.kind === 'monthly' ? REP_MONTHS[p[1] - 1] + ' ' + p[0] : new Date(Date.UTC(p[0], p[1] - 1, p[2])).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+function repCard(l) {
+    const ST = { sent: '✓ Sent', partial: '⚠ Sent to some', failed: '✕ Not sent', sending: '… Sending' };
+    const s = l.summary || {};
+    const rs = n => '₹' + Number(n || 0).toLocaleString('en-IN');
+    const stats = l.summary
+        ? '<div class="rep-stats"><span>Collected <b>' + rs(s.total) + '</b></span><span><b>' + (s.count || 0) + '</b> receipt' + (s.count === 1 ? '' : 's') + '</span>' +
+          (s.waiver ? '<span>Waivers <b>' + rs(s.waiver) + '</b></span>' : '') + (s.cancelled ? '<span><b>' + s.cancelled + '</b> cancelled</span>' : '') + '</div>'
+        : '';
+    const to = (l.sentTo || []).map(e => '<span class="ok" title="Delivered to the email service">✓ ' + reEsc(e) + '</span>').join('') +
+               (l.failedTo || []).map(e => '<span class="bad" title="Could not be sent">✕ ' + reEsc(e) + '</span>').join('');
+    const retry = l.status === 'partial' || l.status === 'failed';
+    return '<div class="rep-card ' + reEsc(l.status) + '">' +
+        '<div class="rep-top"><span class="rep-kind ' + reEsc(l.kind) + '">' + (l.kind === 'monthly' ? 'Monthly' : 'Daily') + '</span>' +
+        '<span class="rep-period">' + reEsc(repPeriod(l)) + '</span><span class="rep-status ' + reEsc(l.status) + '">' + (ST[l.status] || reEsc(l.status)) + '</span></div>' +
+        stats + (to ? '<div class="rep-to">' + to + '</div>' : '') +
+        (retry && l.lastError ? '<div class="rep-err">Reason: ' + reEsc(l.lastError) + (l.attempts < 6 ? ' · will try again on the next run' : ' · stopped after 6 tries') + '</div>' : '') +
+        '<div class="rep-when">' + (l.status === 'sending' ? 'Started ' : 'Sent ') + reWhen(l.at) + (l.attempts > 1 ? ' · ' + l.attempts + ' tries' : '') + '</div></div>';
+}
+function renderReportLogs() {
+    const d = reData; if (!d) return;
+    const box = document.getElementById('re-recent');
+    const total = d.logCount || (d.recent || []).length;
+    if (!total) { box.innerHTML = '<div class="rep-head"><div class="re-hist-title">📬 Reports sent</div></div><div class="rep-empty">No report sent yet. The first daily report goes out at 12:01 AM after an email is added.</div>'; return; }
+    if (!repAll) {
+        box.innerHTML = '<div class="rep-head"><div class="re-hist-title">📬 Last reports' + (total > 5 ? ' (5 of ' + total + ')' : '') + '</div></div>' +
+            '<div class="rep-list">' + d.recent.map(repCard).join('') + '</div>' +
+            (total > 5 ? '<button type="button" class="rep-more" onclick="repShowAll()">Show all ' + total + ' reports</button>' : '');
+        return;
+    }
+    const k = repAll.kind || '';
+    box.innerHTML = '<div class="rep-head"><div class="re-hist-title">📬 All reports (' + repAll.total + ')</div>' +
+        '<div class="rep-filter">' + [['', 'All'], ['daily', 'Daily'], ['monthly', 'Monthly']].map(x => '<button type="button" class="' + (k === x[0] ? 'on' : '') + '" onclick="repShowAll(\'' + x[0] + '\')">' + x[1] + '</button>').join('') + '</div></div>' +
+        (repAll.logs.length ? '<div class="rep-list">' + repAll.logs.map(repCard).join('') + '</div>' : '<div class="rep-empty">No ' + (k || '') + ' reports yet.</div>') +
+        (repAll.page < repAll.pages ? '<button type="button" class="rep-more" onclick="repLoadMore()">Load 20 more</button>' : '') +
+        '<button type="button" class="re-more" onclick="repAll=null;renderReportLogs()">Show only the last 5</button>';
+}
+async function repShowAll(kind) {
+    try {
+        const res = await apiGet(RE_URL + '/logs?page=1' + (kind ? '&kind=' + kind : ''), true);
+        repAll = Object.assign({ kind: kind || '' }, res.data);
+        renderReportLogs();
+    } catch (e) { showError(e.message); }
+}
+async function repLoadMore() {
+    try {
+        const res = await apiGet(RE_URL + '/logs?page=' + (repAll.page + 1) + (repAll.kind ? '&kind=' + repAll.kind : ''), true);
+        repAll.logs = repAll.logs.concat(res.data.logs); repAll.page = res.data.page; repAll.pages = res.data.pages; repAll.total = res.data.total;
+        renderReportLogs();
+    } catch (e) { showError(e.message); }
+}
+
+function openTile(which) {
+    if (which === 'sec') {
+        const sub = document.getElementById('sec-status-sub');
+        document.getElementById('sec-details-sub').textContent = (document.getElementById('sec-status-headline').textContent || '') + (sub && sub.textContent ? ' · ' + sub.textContent : '');
+        const b = document.getElementById('sec-action-btn');
+        document.getElementById('sec-details-btn').textContent = b ? b.textContent : 'Change Code';
+    }
+    document.getElementById(which === 'sec' ? 'sec-details-modal' : 're-details-modal').classList.add('show');
+}
+function closeTile(which) {
+    document.getElementById(which === 'sec' ? 'sec-details-modal' : 're-details-modal').classList.remove('show');
+    if (which === 're' && repAll) { repAll = null; renderReportLogs(); }
+}
+document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { closeTile('sec'); closeTile('re'); }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target && (e.target.id === 'security-banner' || e.target.id === 'report-emails-card')) { e.preventDefault(); openTile(e.target.id === 'security-banner' ? 'sec' : 're'); }
+});
+function reOpen(mode, id) {
+    if (!reData) return;
+    if (!reData.protectionOn) { showError('Set the security code first (Fee Delete Protection card), then add report emails.'); return; }
+    reMode = mode; reId = id || null;
+    const cur = id ? reData.emails.find(e => e._id === id) : null;
+    document.getElementById('re-m-title').textContent = mode === 'add' ? 'Add report email' : mode === 'edit' ? 'Change report email' : 'Remove ' + (cur ? cur.email : 'email') + '?';
+    document.getElementById('re-m-desc').textContent = mode === 'delete'
+        ? 'This email will stop getting the daily and monthly reports. Needs your security code and a remark.'
+        : 'The daily report (12:01 AM) and the monthly summary (1st) go to this email. Needs your security code and a remark.';
+    document.getElementById('re-m-email-wrap').style.display = mode === 'delete' ? 'none' : 'block';
+    document.getElementById('re-m-email').value = cur && mode === 'edit' ? cur.email : '';
+    document.getElementById('re-m-remark').value = '';
+    document.getElementById('re-m-err').style.display = 'none';
+    const ok = document.getElementById('re-m-ok');
+    ok.textContent = mode === 'delete' ? 'Remove' : 'Save';
+    ok.style.background = mode === 'delete' ? '#dc2626' : '#0284c7';
+    document.getElementById('re-modal').classList.add('show');
+    setTimeout(() => document.getElementById(mode === 'delete' ? 're-m-remark' : 're-m-email').focus(), 50);
+}
+function reClose() { document.getElementById('re-modal').classList.remove('show'); }
+function reErr(m) { const e = document.getElementById('re-m-err'); e.textContent = m; e.style.display = 'block'; }
+async function reSubmit() {
+    const email = document.getElementById('re-m-email').value.trim();
+    const remark = document.getElementById('re-m-remark').value.trim();
+    if (reMode !== 'delete' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return reErr('Enter a valid email address');
+    if (remark.length < 3) return reErr('Please write a remark (why you are making this change)');
+    const body = reMode === 'delete' ? { remark } : { email, remark };
+    const call = code => reMode === 'add' ? apiPost(RE_URL, securityCodeBody(body, code), true)
+        : reMode === 'edit' ? apiPut(RE_URL + '/' + reId, securityCodeBody(body, code), true)
+        : apiPost(RE_URL + '/' + reId + '/delete', securityCodeBody(body, code), true);
+    const btn = document.getElementById('re-m-ok'); btn.disabled = true;
+    try {
+        reClose();
+        const res = await withSecurityCode(call);
+        reData = res.data; renderReportEmails();
+        showSuccess(res.message || 'Saved');
+    } catch (e) {
+        document.getElementById('re-modal').classList.add('show');
+        reErr(e.message);
+    } finally { btn.disabled = false; }
+}
 
 // ══════════════════════════════════════════════════════════
 //  FEE DELETE/EDIT PROTECTION
