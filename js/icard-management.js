@@ -3,9 +3,8 @@
 // ── Endpoints (built off API_BASE_URL, same convention as fee-management.js) ──
 var API_ICARD_PHOTO_UPLOAD = API_BASE_URL + '/icard/photo/upload';   // multipart: file + studentId
 var API_ICARD_ASSET_UPLOAD = API_BASE_URL + '/icard/asset/upload';   // multipart: file + kind
-var API_ICARD_CREATE_PAY   = API_BASE_URL + '/icard/create-payment';
-var API_ICARD_VERIFY_PAY   = API_BASE_URL + '/icard/verify-payment';
-var API_ICARD_DRAFT        = API_BASE_URL + '/icard/draft';         
+var API_ICARD_DRAFT        = API_BASE_URL + '/icard/draft';
+var API_ICARD_PREVIEW      = API_BASE_URL + '/icard/preview';
 
 // ── State ──────────────────────────────────────────────────────────
 var S = {
@@ -15,15 +14,16 @@ var S = {
   strapStyle:  'S01',
   strapPos:    'center',
   flipped:     null,
-  name:        'Hello School',
+  name:        '',
+  email:       '',
   logoUrl:     null,
-  logoZoom:    100,  // <-- ADD THIS
-  logoPosX:    50,   // <-- ADD THIS
-  logoPosY:    50,   // <-- ADD THIS
+  logoZoom:    100,
+  logoPosX:    50, 
+  logoPosY:    50, 
   signatureUrl:null,
-  sigZoom:     100,  // <-- ADD THIS
-  sigPosX:     50,   // <-- ADD THIS
-  sigPosY:     50,   // <-- ADD THIS
+  sigZoom:     100,
+  sigPosX:     50, 
+  sigPosY:     50, 
   schoolBgUrl: null,
   bgOpacity:   12,    
   bgZoom:      200,  
@@ -35,6 +35,7 @@ var S = {
   students:    [],       // students of the currently selected class
   selected:    {},       // studentId -> student (chosen for the order)
   photos:      {},       // studentId -> publicUrl (mirror of student.photo for quick UI)
+  cards:       {},       // studentId -> the card's data from the server (class, route, session ... as printed)
 };
 
 // ── Catalog ────────────────────────────────────────────────────────
@@ -66,18 +67,12 @@ var TPLS = [
   {id:'T11',name:'Horizontal Wave',   desc:'Landscape · side photo'},
   {id:'T12',name:'Gold & Pink Elegant', desc:'Portrait · curved accents'}, 
 ];
-var SAMPLE = {name:'Aryan Kumar',class:'X — A',rollno:'2024101',dob:'15/08/2010',father:'Raj Kumar',mother:'Priya Kumar',phone:'98765-43210',address:'Moradabad, UP',bloodgroup:'O+',admno:'HS-4521',transport:'Route 3',session:'2025-26'};
-var FL = {name:'Name',class:'Class',rollno:'Roll No',dob:'DOB',father:'Father',mother:'Mother',phone:'Phone',address:'Address',bloodgroup:'Blood',admno:'Adm No',transport:'Route',session:'Session'};
-var PSvg = '<svg style="width:55%;opacity:.6" viewBox="0 0 24 24"><use href="#person"/></svg>';
 
 // ════════════════════════════════════════════════════════════════════
 //  NAVIGATION
 // ════════════════════════════════════════════════════════════════════
-// ════════════════════════════════════════════════════════════════════
-//  NAVIGATION
-// ════════════════════════════════════════════════════════════════════
 function goStep(n) {
-  syncName(); // 🚨 NEW FIX: Forces the app to memorize the school name before drawing the cards!
+  syncName();
 
   if (n >= 3 && Object.keys(S.selected).length === 0) {
     showToast('Select at least one student first', 'error');
@@ -93,28 +88,47 @@ function goStep(n) {
   el.style.display = 'block';
   document.getElementById('s' + n).classList.add('active');
   el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  var mine = document.getElementById('ordersCard');
+  if (mine) mine.style.display = n === 1 && mine.dataset.has ? 'block' : 'none';
 
   if (n === 2) loadClasses();
-  if (n === 3) { renderFields(); renderGrid(); }
+  if (n === 3) { renderFields(); loadCards().then(renderGrid); }
   if (n === 4) { document.getElementById('optCount').textContent = selectedCount(); }
   if (n === 5) { 
     S.previewIndex = 0; 
-    renderLivePreview(); 
     updateCost(); 
+    loadCards().then(renderLivePreview);
   }
 }
 
 function syncName() {
-  S.name = document.getElementById('instName').value || 'Hello School';
+  S.name = document.getElementById('instName').value.trim();
   if (S.step === 3) renderGrid();
 }
+
+// What is printed about the school: only what the school typed, never an example text
+function inst() {
+  var v = function (id) { return (document.getElementById(id).value || '').trim(); };
+  return { name: v('instName'), phone: v('instPhone'), city: v('instCity'), addr: v('instAddr'), email: S.email || '' };
+}
+
+// The chosen students as the server will print them (class, route, session, address)
+function loadCards() {
+  var ids = Object.keys(S.selected).filter(function (id) { return !S.cards[id]; });
+  if (!ids.length) return Promise.resolve();
+  return apiPost(API_ICARD_PREVIEW, { studentIds: ids }, true).then(function (r) {
+    S.session = r.data && r.data.session;
+    ((r.data && r.data.students) || []).forEach(function (c) { S.cards[String(c.studentId)] = c; });
+  }).catch(function (e) { showToast(e.message || 'The cards could not be loaded', 'error'); });
+}
+function chosen() { return Object.keys(S.selected).map(function (id) { return S.selected[id]; }); }
 
 // ════════════════════════════════════════════════════════════════════
 //  STEP 2 — CLASSES, STUDENTS, PHOTOS
 // ════════════════════════════════════════════════════════════════════
 function loadClasses() {
-  if (S.classes.length) { fillClassDropdown(); return; }
-  apiGet(API_ENDPOINTS.CLASSES, true)
+  if (S.classes.length) { fillClassDropdown(); return Promise.resolve(); }
+  return apiGet(API_ENDPOINTS.CLASSES, true)
     .then(function (r) {
       S.classes = (r.data || []).filter(function (c) { return c.isActive !== false; });
       fillClassDropdown();
@@ -141,21 +155,20 @@ function onClassChange() {
     document.getElementById('readiness').classList.remove('show');
     return;
   }
-  if (S.studentsByClass[cid]) { S.students = S.studentsByClass[cid]; renderStudents(); return; }
+  if (!S.studentsByClass[cid]) grid.innerHTML = '<div class="empty-note">⏳ Loading students…</div>';
+  loadStudentsOf(cid)
+    .then(function (list) { if (S.selectedClassId !== cid) return; S.students = list; renderStudents(); })
+    .catch(function (e) { grid.innerHTML = '<div class="empty-note">Failed: ' + escapeHtml(e.message) + '</div>'; });
+}
 
-  grid.innerHTML = '<div class="empty-note">⏳ Loading students…</div>';
-  // The Date.now() forces the browser to fetch fresh photos every single time!
-  apiGet(API_ENDPOINTS.STUDENTS + '?classId=' + encodeURIComponent(cid) + '&limit=9999&isActive=true&_t=' + Date.now(), true)
-    .then(function (r) {
-      var list = r.data || [];
-      list.forEach(function (s) { if (s.photo) S.photos[String(s._id)] = s.photo; });
-      S.studentsByClass[cid] = list;
-      S.students = list;
-      renderStudents();
-    })
-    .catch(function (e) {
-      grid.innerHTML = '<div class="empty-note">Failed: ' + escapeHtml(e.message) + '</div>';
-    });
+function loadStudentsOf(cid) {
+  if (S.studentsByClass[cid]) return Promise.resolve(S.studentsByClass[cid]);
+  return apiGet(API_ENDPOINTS.STUDENTS + '?classId=' + encodeURIComponent(cid) + '&limit=5000&isActive=true&_t=' + Date.now(), true).then(function (r) {
+    var list = r.data || [];
+    list.forEach(function (s) { if (s.photo) S.photos[String(s._id)] = s.photo; });
+    S.studentsByClass[cid] = list;
+    return list;
+  });
 }
 
 function renderStudents() {
@@ -177,7 +190,7 @@ function studentTile(s) {
   var photo = S.photos[id] || s.photo || null;
   
   var avatar = photo
-    ? '<img src="' + escapeAttr(photo) + '" alt="" onclick="viewPhoto(\'' + escapeAttr(photo) + '\', \'' + escapeHtml(s.name) + '\'); event.stopPropagation();" style="cursor:zoom-in;">'
+    ? '<img src="' + escapeAttr(photo) + '" alt="" onclick="viewPhoto(\'' + id + '\'); event.stopPropagation();" style="cursor:zoom-in;">'
     : '<span class="ph-none">👤</span>';
     
   var badge = photo
@@ -256,7 +269,8 @@ function updateSelectionUi() {
 
 // ── Photo Compression ──
 // 🚨 BUG FIX INCLUDED HERE: Supports preserving aspect ratio for backgrounds!
-function compressImage(file, size, quality, preserveAspect) {
+// keepClear: a logo or signature saved with a see-through background stays PNG (as JPEG the background turned black).
+function compressImage(file, size, quality, preserveAspect, keepClear) {
   size = size || 600; quality = quality || 0.82;
   return new Promise(function (resolve, reject) {
     var reader = new FileReader();
@@ -266,6 +280,8 @@ function compressImage(file, size, quality, preserveAspect) {
     img.onload = function () {
       var canvas = document.createElement('canvas');
       var ctx = canvas.getContext('2d');
+      var png = keepClear && /png|webp|gif|svg/i.test(file.type);
+      var white = function () { if (!png) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height); } };
 
       if (preserveAspect) {
         // Keep original proportions (for building photos)
@@ -274,16 +290,18 @@ function compressImage(file, size, quality, preserveAspect) {
         var targetH = img.height * ratio;
         canvas.width = targetW;
         canvas.height = targetH;
+        white();
         ctx.drawImage(img, 0, 0, targetW, targetH);
       } else {
         // Square Crop (for student photos and logos)
         var side = Math.min(img.width, img.height);
         var sx = (img.width - side) / 2, sy = (img.height - side) / 2;
         canvas.width = size; canvas.height = size;
+        white();
         ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
       }
 
-      canvas.toBlob(function (b) { b ? resolve(b) : reject(new Error('Compression failed')); }, 'image/jpeg', quality);
+      canvas.toBlob(function (b) { b ? resolve(b) : reject(new Error('Compression failed')); }, png ? 'image/png' : 'image/jpeg', quality);
     };
     img.onerror = function () { reject(new Error('Invalid image')); };
     reader.readAsDataURL(file);
@@ -321,12 +339,14 @@ function applyPhoto(studentId, url) {
     S.selected[studentId].photo = url;
   }
 
-  var tile = document.getElementById('stu-' + studentId);
-  if (tile) {
-    var av = tile.querySelector('.stu-avatar');
-    av.innerHTML = '<img src="' + escapeAttr(url) + '" alt=""><span class="ph-badge ok">✓</span>';
-  }
+  if (S.cards[studentId]) S.cards[studentId].photoUrl = url;
+  redrawTile(studentId);
   updateSelectionUi();
+}
+
+function redrawTile(id) {
+  var tile = document.getElementById('stu-' + id), s = S.students.find(function (x) { return String(x._id) === id; });
+  if (tile && s) tile.outerHTML = studentTile(s);
 }
 
 function setPhotoBusy(studentId, on) {
@@ -366,23 +386,7 @@ function bulkPhotoMatch(files) {
   if (autoJobs.length) {
     showToast('Uploading ' + autoJobs.length + ' matched photo' + (autoJobs.length > 1 ? 's' : '') + ' in batches…', 'success');
     
-    // 🚨 BATCH UPLOAD: Uploads 5 photos at a time to prevent server/browser crash
-    (async function() {
-      const batchSize = 5; 
-      for (let i = 0; i < autoJobs.length; i += batchSize) {
-        const batch = autoJobs.slice(i, i + batchSize);
-        await Promise.all(batch.map(function (j) {
-          var id = String(j.student._id);
-          setPhotoBusy(id, true); // Show loading UI for this specific student
-          return compressImage(j.file)
-            .then(function (blob) { return uploadStudentPhoto(id, blob); })
-            .then(function (url) { applyPhoto(id, url); })
-            .catch(function (e) { console.error('Upload failed for', j.file.name, e); })
-            .finally(function () { setPhotoBusy(id, false); });
-        }));
-      }
-      showToast(autoJobs.length + ' photo(s) matched and uploaded successfully', 'success');
-    })();
+    uploadMany(autoJobs.map(function (j) { return { file: j.file, id: String(j.student._id) }; }));
   }
 
   if (conflicts.length) {
@@ -391,6 +395,24 @@ function bulkPhotoMatch(files) {
     showToast('No filenames matched any student name', 'error');
   }
   document.getElementById('bulkInput').value = '';
+}
+
+/* Uploads 5 at a time. jobs: [{ file, id }]. Says how many really arrived (it said "all" even when some failed). */
+async function uploadMany(jobs) {
+  var failed = [];
+  for (let i = 0; i < jobs.length; i += 5) {
+    await Promise.all(jobs.slice(i, i + 5).map(function (j) {
+      setPhotoBusy(j.id, true);
+      return compressImage(j.file)
+        .then(function (blob) { return uploadStudentPhoto(j.id, blob); })
+        .then(function (url) { applyPhoto(j.id, url); })
+        .catch(function (e) { failed.push(j.file.name + ': ' + (e.message || 'failed')); })
+        .finally(function () { setPhotoBusy(j.id, false); });
+    }));
+  }
+  var ok = jobs.length - failed.length;
+  if (failed.length) { console.warn('Photos not uploaded:', failed); showToast(ok + ' photo(s) saved, ' + failed.length + ' failed (' + failed[0] + ')', 'error'); }
+  else showToast(ok + ' photo(s) saved', 'success');
 }
 
 var _bulkConflicts = [];
@@ -451,41 +473,33 @@ function applyBulkResolver() {
   if (!tasks.length) { closeBulkResolver(); showToast('Nothing selected', 'error'); return; }
   showToast('Uploading ' + tasks.length + ' photo(s) in batches…', 'success');
 
-  // 🚨 BATCH UPLOAD: Protects server when resolving multiple conflicts
-  (async function() {
-    const batchSize = 5;
-    for (let i = 0; i < tasks.length; i += batchSize) {
-      const batch = tasks.slice(i, i + batchSize);
-      await Promise.all(batch.map(function(t) {
-         setPhotoBusy(t.sid, true);
-         return compressImage(t.file)
-           .then(function (blob) { return uploadStudentPhoto(t.sid, blob); })
-           .then(function (url) { applyPhoto(t.sid, url); })
-           .catch(function (e) { console.error('Conflict upload failed', e); })
-           .finally(function () { setPhotoBusy(t.sid, false); });
-      }));
-    }
-    showToast(tasks.length + ' photo(s) uploaded successfully', 'success');
-    closeBulkResolver();
-  })();
+  closeBulkResolver();
+  uploadMany(tasks.map(function (x) { return { file: x.file, id: x.sid }; }));
+}
+
+// The picture's box in step 1: the picture itself or the "upload" sign
+function showAsset(kind) {
+  var url = kind === 'logo' ? S.logoUrl : kind === 'signature' ? S.signatureUrl : S.schoolBgUrl;
+  var id = kind === 'signature' ? 'sig' : kind;
+  var img = document.getElementById(id + 'Prev');
+  if (url) img.src = url; else img.removeAttribute('src');
+  img.style.display = url ? 'block' : 'none';
+  document.getElementById(id + 'Icon').style.display = url ? 'none' : 'block';
+  document.getElementById(id + 'Del').style.display = url ? 'flex' : 'none';
 }
 
 // ── Upload Asset ──
 function uploadAsset(input, kind) {
   var file = input.files && input.files[0];
   if (!file) return;
-  var prevId = kind === 'logo' ? 'logoPrev' : kind === 'signature' ? 'sigPrev' : 'schoolBgPrev';
-  var iconId = kind === 'logo' ? 'logoIcon' : kind === 'signature' ? 'sigIcon' : 'schoolBgIcon';
-  var delId  = kind === 'logo' ? 'logoDel' : kind === 'signature' ? 'sigDel' : 'schoolBgDel';
-  
   var size = kind === 'schoolBg' ? 800 : 400; 
   // 🚨 NEW BUG FIX: Tell the compressor to preserve the rectangular shape for Signatures, Logos, AND Backgrounds!
   var preserveAspect = (kind === 'schoolBg' || kind === 'signature' || kind === 'logo'); 
 
-  compressImage(file, size, 0.85, preserveAspect)
+  compressImage(file, size, 0.85, preserveAspect, kind !== 'schoolBg')
     .then(function (blob) {
       var fd = new FormData();
-      fd.append('file', blob, kind + '.jpg');
+      fd.append('file', blob, kind + (blob.type === 'image/png' ? '.png' : '.jpg'));
       fd.append('kind', kind);
       return apiPostFormData(API_ICARD_ASSET_UPLOAD, fd, true);
     })
@@ -496,12 +510,7 @@ function uploadAsset(input, kind) {
       else if (kind === 'signature') S.signatureUrl = url;
       else if (kind === 'schoolBg') S.schoolBgUrl = url;
       
-      document.getElementById(prevId).src = url; 
-      document.getElementById(prevId).style.display = 'block';
-      document.getElementById(iconId).style.display = 'none';
-      document.getElementById(delId).style.display = 'flex'; // Show Delete Button
-
-      // 🚨 NEW: Trigger the Unified Panel check
+      showAsset(kind);
       evaluateMasterPanel();
       
       var tsg = kind === 'logo' ? 'Logo' : kind === 'signature' ? 'Signature' : 'School Photo';
@@ -509,7 +518,7 @@ function uploadAsset(input, kind) {
       
       syncDraftToCloud();
       if (S.step >= 3) renderGrid(); 
-      if (S.step === 5) renderFinal();
+      if (S.step === 5) renderLivePreview();
     })
     .catch(function (e) { showToast(e.message || 'Upload failed', 'error'); })
     .finally(function () { input.value = ''; });
@@ -517,27 +526,16 @@ function uploadAsset(input, kind) {
 
 // ── Handle Delete Buttons ──
 function removeAsset(kind) {
-  var prevId = kind === 'logo' ? 'logoPrev' : kind === 'signature' ? 'sigPrev' : 'schoolBgPrev';
-  var iconId = kind === 'logo' ? 'logoIcon' : kind === 'signature' ? 'sigIcon' : 'schoolBgIcon';
-  var delId  = kind === 'logo' ? 'logoDel' : kind === 'signature' ? 'sigDel' : 'schoolBgDel';
-  var inputId = kind === 'logo' ? 'logoInput' : kind === 'signature' ? 'sigInput' : 'schoolBgInput';
-
   if (kind === 'logo') S.logoUrl = null;
   else if (kind === 'signature') S.signatureUrl = null;
   else if (kind === 'schoolBg') S.schoolBgUrl = null;
 
-  document.getElementById(prevId).src = '';
-  document.getElementById(prevId).style.display = 'none';
-  document.getElementById(iconId).style.display = 'block';
-  document.getElementById(delId).style.display = 'none';
-  document.getElementById(inputId).value = ''; 
-
-  // 🚨 NEW: Trigger the Unified Panel check
+  showAsset(kind);
   evaluateMasterPanel();
 
   syncDraftToCloud();
   if (S.step >= 3) renderGrid();
-  if (S.step === 5) renderFinal();
+  if (S.step === 5) renderLivePreview();
 }
 
 // ── Watermark Adjustments (Slider + Typing Two-Way Sync) ──
@@ -568,7 +566,7 @@ function updateBgSettings(key, val) {
   // The 15-second background interval will save the changes naturally.
 
   if (S.step >= 3) renderGrid();
-  if (S.step === 5) renderFinal();
+  if (S.step === 5) renderLivePreview();
 }
 
 // ── Asset Adjustments (Logo & Signature Zoom / Position Two-Way Sync) ──
@@ -592,7 +590,7 @@ function updateAssetSettings(type, key, val) {
   if (sliderEl && sliderEl.value !== val) sliderEl.value = val;
 
   if (S.step >= 3) renderGrid();
-  if (S.step === 5) renderFinal();
+  if (S.step === 5) renderLivePreview();
 }
 
 // ── Unified Panel Manager ──
@@ -704,250 +702,16 @@ function togField(k) {
   renderGrid(); 
 }
 
-function getStudentFieldValue(s, key) {
-  if (key === 'name') return escapeHtml(s.name || '-');
-  if (key === 'class') {
-    var c = S.classes.find(function(x) { return String(x._id) === String(S.selectedClassId); });
-    return c ? escapeHtml(c.className) : '-';
-  }
-  if (key === 'rollno') return escapeHtml(s.rollNo || '-');
-  if (key === 'dob') {
-    if (!s.dateOfBirth) return '-';
-    var d = new Date(s.dateOfBirth);
-    return isNaN(d) ? '-' : d.toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' });
-  }
-  if (key === 'father') return escapeHtml(s.fatherName || '-');
-  if (key === 'mother') return escapeHtml(s.motherName || '-');
-  if (key === 'phone') return escapeHtml(s.mobileNo || '-');
-  if (key === 'address') {
-    var adr = s.simpleAddress || (s.address && s.address.fullAddress) || '-';
-    return escapeHtml(adr);
-  }
-  if (key === 'bloodgroup') return escapeHtml(s.bloodGroup || '-');
-  if (key === 'admno') return escapeHtml(s.admissionNo || '-');
-  if (key === 'transport') return escapeHtml(s.transportRoute || '-');
-  if (key === 'session') return escapeHtml(s.academicYear || '-');
-  return '-';
+/* The drawing itself is in js/icard-designs.js (the admin panel prints with the same file). It gets one student as
+   the server will print it, and the order as it is on this page now. */
+function cardOf(s) {
+  var id = String(s._id), c = S.cards[id] || { name: s.name, rollNo: s.rollNo, className: s.classId && s.classId.className, fatherName: s.fatherName, motherName: s.motherName,
+    mobileNo: s.mobileNo, dateOfBirth: s.dateOfBirth, bloodGroup: s.bloodGroup, admissionNo: s.admissionNo, address: s.simpleAddress };
+  return Object.assign({}, c, { photoUrl: S.photos[id] || c.photoUrl || null });
 }
-
-function gf(max, student = null) {
-  var keys = S.fields.length ? S.fields.slice(0, max) : ['name', 'class', 'dob', 'rollno'];
-  return keys.map(function (k) { 
-    var val = student ? getStudentFieldValue(student, k) : (SAMPLE[k] || '—');
-    return [FL[k] || k, val]; 
-  });
-}
-
-function rows(cls, fkc, fvc, pairs) {
-  return pairs.map(function (p) {
-    return '<div class="' + cls + '"><span class="' + fkc + '">' + p[0] + '</span><span class="' + fvc + '">' + p[1] + '</span></div>';
-  });
-}
-
-function bt() {
-  var phone = document.getElementById('instPhone').value || '+91 98765 43210';
-  var addr = document.getElementById('instAddr').value || 'Your Institution Address Here';
-  
-  return '<div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; text-align:center; padding: 4% 2%;">' +
-           '<div style="font-size:3px; color:#64748b; text-transform:uppercase; letter-spacing:0.5px; margin-bottom:1px;">If found, please return to:</div>' +
-           '<div style="font-size:4.5px; font-weight:700; color:#0f172a; margin-bottom:1px; line-height:1.2;">' + escapeHtml(S.name) + '</div>' +
-           '<div style="font-size:3px; color:#334155; line-height:1.3; margin-bottom:2px; max-width:90%;">' + escapeHtml(addr) + '</div>' +
-           '<div style="font-size:3.2px; font-weight:600; color:#0f172a; margin-bottom:4px;">📞 ' + escapeHtml(phone) + '</div>' +
-           '<div style="width:15%; height:1px; background:#cbd5e1; margin-bottom:4px;"></div>' +
-           '<div style="font-size:2.8px; color:#94a3b8; line-height:1.4;">This card is institutional property.<br>Report any loss immediately.</div>' +
-         '</div>';
-}
-
-function logoMark() {
-  if (S.logoUrl) {
-    var zoom = (S.logoZoom !== undefined ? S.logoZoom : 100) / 100;
-    var posX = ((S.logoPosX !== undefined ? S.logoPosX : 50) - 50) * 2;
-    var posY = ((S.logoPosY !== undefined ? S.logoPosY : 50) - 50) * 2;
-    
-    return '<div style="width:100%; height:100%; display:flex; align-items:center; justify-content:center; overflow:visible;">' +
-             '<img src="' + escapeAttr(S.logoUrl) + '" alt="" style="width:100%; height:100%; object-fit:contain; transform:translate(' + posX + '%, ' + posY + '%) scale(' + zoom + '); display:block; overflow:visible;">' +
-           '</div>';
-  }
-  var ch = (S.name && S.name.trim()[0]) ? S.name.trim()[0].toUpperCase() : 'S';
-  return ch;
-}
-
-function front(id, stu = null) {
-  var sc = S.name;
-  var nm = stu ? escapeHtml(stu.name) : 'Aryan Kumar';
-  var p = gf(6, stu); 
-  
-  var photoUrl = stu ? (S.photos[stu._id] || stu.photo) : null;
-  var photoHtml = photoUrl 
-    ? '<img src="' + escapeAttr(photoUrl) + '" alt="" style="width:100%; height:100%; object-fit:cover;">' 
-    : PSvg;
-
-  if (id === 'T01') return '<div class="t01-i"><div class="hd"><div class="lg">' + logoMark() + '</div><div class="sn">' + sc + '</div></div><div class="bd"><div class="ph">' + photoHtml + '</div><div class="nm">' + nm + '</div>' + rows('fr','fk','fv',p).join('') + '</div><div class="ft"></div></div>';
-  if (id === 'T02') return '<div class="t02-i"><div class="crest">' + logoMark() + '</div><div class="sn">' + sc + '</div><div class="rule"></div><div class="ph">' + photoHtml + '</div><div class="nm">' + nm + '</div>' + rows('fr','fk','fv',p).join('') + '</div>';
-  if (id === 'T03') return '<div class="t03-i"><div class="hd"><div class="sn">' + sc + '</div><div class="tag">Student Identity Card</div></div><div class="bd"><div class="ph">' + photoHtml + '</div><div class="nm">' + nm + '</div>' + rows('fr','fk','fv',p).join('') + '</div><div class="ft"></div></div>';
-  if (id === 'T04') return '<div class="t04-i"><div class="rail"></div><div class="sn">' + sc + '</div><div class="tag">Identity Card</div><div class="ph">' + photoHtml + '</div><div class="nm">' + nm + '</div><div class="role">Student</div>' + rows('fr','fk','fv',p).join('') + '</div>';
-  if (id === 'T05') return '<div class="t05-band"><div class="lg">' + logoMark() + '</div><div class="vsn">' + sc + '</div></div><div class="t05-i"><div class="ph">' + photoHtml + '</div><div class="nm">' + nm + '</div>' + rows('fr','fk','fv',p).join('') + '</div>';
-  if (id === 'T06') return '<div class="t06-i"><div class="hd"><div class="sn">' + sc + '</div></div><div class="ph">' + photoHtml + '</div><div class="nm">' + nm + '</div>' + rows('fr','fk','fv',p).join('') + '</div>';
-  if (id === 'T07') return '<div class="t07-i"><div class="hd"><div class="sn">' + sc + '</div><div class="idtag">ID</div></div><div class="bd"><div class="ph">' + photoHtml + '</div><div class="col"><div class="nm">' + nm + '</div>' + rows('fr','fk','fv',p).join('') + '</div></div></div>';
-  if (id === 'T08') return '<div class="t08-i"><div class="hd"><div class="sn">' + sc + '</div></div><div class="ph">' + photoHtml + '</div><div class="nm">' + nm + '</div>' + rows('fr','fk','fv',p).join('') + '</div>';
-  if (id === 'T09') return '<div class="t09-i"><div class="top"><div class="sn">' + sc + '</div></div><div class="ph">' + photoHtml + '</div><div class="nm">' + nm + '</div>' + rows('fr','fk','fv',p).join('') + '</div>';
-  if (id === 'T10') return '<div class="t10-frame"><div class="t10-i"><div class="mono">' + logoMark() + '</div><div class="sn">' + sc + '</div><div class="rule"></div><div class="ph">' + photoHtml + '</div><div class="nm">' + nm + '</div>' + rows('fr','fk','fv',p).join('') + '</div></div>';
-  
- if (id === 'T11') {
-    // 🚨 Added max-height:none !important to defeat the CSS bug, and filter:contrast(2) to destroy the grey background!
-    var sigZoom = (S.sigZoom !== undefined ? S.sigZoom : 100) / 100;
-    var sigPosX = ((S.sigPosX !== undefined ? S.sigPosX : 50) - 50) * 2;
-    var sigPosY = ((S.sigPosY !== undefined ? S.sigPosY : 50) - 50) * 4;
-    var sigStyle = 'width:100%; height:12px; max-height:none !important; object-fit:contain; transform:translate(' + sigPosX + '%, ' + sigPosY + '%) scale(' + sigZoom + '); mix-blend-mode:multiply; filter:grayscale(1) contrast(4) brightness(1.2); margin-bottom:2px; display:block;';
-    var sig = S.signatureUrl ? '<img src="' + escapeAttr(S.signatureUrl) + '" style="' + sigStyle + '">' : '<div style="height:12px;"></div>';
-    var sess = stu && stu.academicYear ? stu.academicYear : '2025-26';    
-    var customFields = p.map(function(pair) {
-      return '<div class="t11-fr"><div class="t11-fk">' + pair[0] + '</div><div class="t11-fc">:</div><div class="t11-fv">' + pair[1] + '</div></div>';
-    }).join('');
-
-    return '<div class="t11-i">' +
-             '<div class="t11-hd"></div>' +
-             '<div class="t11-w1"></div>' +
-             '<div class="t11-w2"></div>' +
-             '<div class="t11-logo">' + logoMark() + '</div>' +
-             '<div class="t11-sn">' + sc + '</div>' +
-             '<div class="t11-sess">SESSION:- ' + escapeHtml(sess) + '</div>' +
-             '<div class="t11-ph">' + photoHtml + '</div>' +
-             '<div class="t11-sig" style="border-top:none; padding-top:0;">' + sig + '<div style="border-top: 0.6px solid #111; padding-top: 1.5px;">Principal\'s Sign.</div></div>' +
-             '<div class="t11-fields">' + customFields + '</div>' +
-             '<div class="t11-fbw"></div>' +
-           '</div>';
-  }
-
-  if (id === 'T12') {
-    var sc = escapeHtml(S.name);
-    var nm = stu ? escapeHtml(stu.name) : 'SUMAN SINGH';
-    var cls = stu ? getStudentFieldValue(stu, 'class') : 'IX';
-    var regNo = stu ? (stu.admissionNo || stu.rollNo || '12345') : '12345';
-    var phone = document.getElementById('instPhone').value || '12345 12345';
-    var email = 'schoolid@mail.com';
-    
-    var pSliced = p.slice(0, 4);
-    var customFields = pSliced.map(function(pair) {
-      return '<div class="t12-fr"><div class="t12-f-ic"></div><div class="t12-fk">' + pair[0] + '</div><div class="t12-fc">-</div><div class="t12-fv">' + pair[1] + '</div></div>';
-    }).join('');
-
-    return '<div class="t12-i">' +
-             '<div class="t12-bg-curve"></div>' +
-             '<div class="t12-blob-tl"></div>' +
-             '<div class="t12-diag-tr"></div>' +
-             '<div class="t12-logo-wrap">' + logoMark() + '</div>' +
-             '<div class="t12-ph-wrap">' +
-   '<div class="t12-ph-ring"></div>' +
-   '<div class="t12-ph-circle">' + photoHtml + '</div>' +
-   '<svg class="t12-arc-svg" viewBox="0 0 100 100">' +
-     '<path id="t12arc" d="M 78,12 A 46,46 0 0 1 78,88" fill="none" stroke="#c81d5e" stroke-width="14" stroke-linecap="round"/>' +
-     '<text font-size="7" fill="#fff" font-weight="700" font-family="Arial, sans-serif">' +
-       '<textPath href="#t12arc" startOffset="50%" text-anchor="middle">Reg. No. ' + escapeHtml(regNo) + '</textPath>' +
-     '</text>' +
-   '</svg>' +
- '</div>' +
-             '<div class="t12-name-sec">' +
-               '<div class="t12-name">' + nm + '</div>' +
-               '<div class="t12-cls">CLASS - ' + escapeHtml(cls) + '</div>' +
-             '</div>' +
-             '<div class="t12-fields">' + customFields + '</div>' +
-             '<div class="t12-bot-ph"><span>📞</span> ' + escapeHtml(phone) + '</div>' +
-             '<div class="t12-bot-line"></div>' +
-             '<div class="t12-school">' + sc + '</div>' +
-             '<div class="t12-bot-contact">' +
-               '<div class="t12-bc-row"><span class="t12-bc-ic">☎</span> ' + escapeHtml(phone) + '</div>' +
-               '<div class="t12-bc-row"><span class="t12-bc-ic">✉</span> ' + escapeHtml(email) + '</div>' +
-             '</div>' +
-             '<div class="t12-bot-diag"></div>' +
-           '</div>';
-  }
-  
-  return '';
-}
- 
-function back(id, stu = null) {
-  var b = bt();
-  
- // 🚨 The Universal Signature Fix: Image -> Line -> Text
- var sigZoom = (S.sigZoom !== undefined ? S.sigZoom : 100) / 100;
- var sigPosX = ((S.sigPosX !== undefined ? S.sigPosX : 50) - 50) * 2;
- var sigPosY = ((S.sigPosY !== undefined ? S.sigPosY : 50) - 50) * 4;
- var sigImgStyle = 'width:100%; height:12px; max-height:none !important; object-fit:contain; transform:translate(' + sigPosX + '%, ' + sigPosY + '%) scale(' + sigZoom + '); mix-blend-mode:multiply; filter:grayscale(1) contrast(4) brightness(1.2); display:block; margin: 0 auto 2px;';
- var sigImg = S.signatureUrl ? '<img src="' + escapeAttr(S.signatureUrl) + '" style="' + sigImgStyle + '">' : '<div style="height:12px;"></div>';
-    
-  var sigText = '<div style="border-top: 0.6px solid currentColor; padding-top: 2px; width: 100%; font-size: 2.2px;">Authorised Signatory</div>';
-  var sig = sigImg + sigText;
-
-  // Opacity, Zoom, and Position mapping
-  var op = (S.bgOpacity !== undefined ? S.bgOpacity : 12) / 100;
-  var zoom = (S.bgZoom !== undefined ? S.bgZoom : 200) + '%';
-  var posX = S.bgPosX !== undefined ? S.bgPosX : 50;
-  var posY = S.bgPosY !== undefined ? S.bgPosY : 50;
-
-  var wm = S.schoolBgUrl 
-    ? '<div style="position:absolute; inset:0; background:url(\'' + escapeAttr(S.schoolBgUrl) + '\') ' + posX + '% ' + posY + '% / ' + zoom + ' auto no-repeat; opacity:' + op + '; mix-blend-mode:multiply; pointer-events:none; z-index:0;"></div>' 
-    : '';
-
-  if (id === 'T10') return wm + '<div class="t10b-i"><div class="bttl" style="position:relative; z-index:2;">Information</div><div class="bbd" style="flex:1; display:flex; flex-direction:column; position:relative; z-index:2;"><div class="btx" style="flex:1; display:flex; align-items:center; justify-content:center;">' + b + '</div><div class="sig" style="position:relative; z-index:2; border-top:none; padding-top:0;">' + sig + '</div></div></div>';
-  
-  if (id === 'T11') {
-    var phone = document.getElementById('instPhone').value || '+91 98765 43210';
-    var addr = document.getElementById('instAddr').value || 'Your Institution Address Here';
-    var sig2 = S.signatureUrl ? '<img src="' + escapeAttr(S.signatureUrl) + '" style="' + sigImgStyle + '">' : '<div style="height:12px;"></div>';
-    var sc = escapeHtml(S.name);    
-    var bgImg = S.schoolBgUrl ? escapeAttr(S.schoolBgUrl) : 'https://images.unsplash.com/photo-1580582932707-520aed937b7b?q=80&w=800&auto=format&fit=crop';
-    var t11BgStyle = S.schoolBgUrl 
-      ? 'background: url(\'' + bgImg + '\') ' + posX + '% ' + posY + '% / ' + zoom + ' auto no-repeat; opacity:' + op + '; mix-blend-mode:multiply;' 
-      : 'background: url(\'' + bgImg + '\') center/cover; opacity: 0.25;';
-    
-    return '<div class="t11b-i">' +
-             '<div class="t11-bg-img" style="' + t11BgStyle + '"></div>' +
-             '<div class="t11-hd"></div>' +
-             '<div class="t11-w1"></div>' +
-             '<div class="t11-w2"></div>' +
-             '<div class="t11-logo">' + logoMark() + '</div>' +
-             '<div class="t11-sn">' + sc + '</div>' +
-             '<div class="t11-info">' +
-               '<div class="t11-line"><div class="t11-icon">📍</div>' + escapeHtml(addr) + '</div>' +
-               '<div class="t11-line"><div class="t11-icon">📞</div>' + escapeHtml(phone) + '</div>' +
-             '</div>' +
-             '<div class="t11-bbw1"></div>' +
-             '<div class="t11-bbw2"></div>' +
-             '<div class="t11-sig-b" style="border-top:none; padding-top:0;">' + sig2 + '<div style="border-top: 0.6px solid #111; padding-top: 1.5px;">Principal\'s Sign.</div></div>' +
-           '</div>';
-  }
-
-  if (id === 'T12') {
-    var sc = escapeHtml(S.name);
-    var city = document.getElementById('instCity').value || 'Here City, State';
-    
-    return wm + '<div class="t12b-i">' +
-             '<div class="t12-bg-curve"></div>' +
-             '<div class="t12b-blob-tl"></div>' +
-             '<div class="t12b-blob-br"></div>' +
-             '<div class="t12b-diag-tr"></div>' +
-             '<div class="t12b-diag-bl"></div>' +
-             '<div class="t12b-logo-wrap">' + logoMark() + '</div>' +
-             '<div class="t12b-sn-wrap">' +
-               '<div class="t12b-sn" style="position:relative; z-index:2;">' + sc + '</div>' +
-               (city ? '<div class="t12b-sub" style="position:relative; z-index:2;">' + escapeHtml(city) + '</div>' : '') +
-             '</div>' +
-             '<div class="t12b-sep"></div>' +
-             '<div class="t12b-inst-wrap" style="position:relative; z-index:2;">' +
-               '<div class="t12b-inst-title">INSTRUCTIONS</div>' +
-               '<div class="t12b-inst-list">' +
-                 '<div class="t12b-inst-row"><div class="t12b-inst-dot"></div><div class="t12b-inst-text">This ID card is the property of ' + sc + '.</div></div>' +
-                 '<div class="t12b-inst-row"><div class="t12b-inst-dot"></div><div class="t12b-inst-text">It must be carried daily by the student.</div></div>' +
-                 '<div class="t12b-inst-row"><div class="t12b-inst-dot"></div><div class="t12b-inst-text">It should be shown on demand.</div></div>' +
-                 '<div class="t12b-inst-row"><div class="t12b-inst-dot"></div><div class="t12b-inst-text">In case of loss, inform the school immediately.</div></div>' +
-               '</div>' +
-             '</div>' +
-           '</div>';
-  }
-
-  var lc = id.toLowerCase();
-  return wm + '<div class="' + lc + 'b-i"><div class="bhd" style="position:relative; z-index:2;"><div class="bttl">Information</div></div><div class="bbd" style="flex:1; display:flex; flex-direction:column; position:relative; z-index:2;"><div class="btx" style="flex:1; display:flex; align-items:center; justify-content:center;">' + b + '</div><div class="sig" style="position:relative; z-index:2; border-top:none; padding-top:0;">' + sig + '</div></div><div class="ft" style="position:relative; z-index:2;"></div></div>';
+function orderNow() { return Object.assign(buildOrderPayload(), { institutionEmail: S.email, session: S.session || '' }); }
+function cardFace(id, side, stu, order) {
+  return '<div class="icard ' + id.toLowerCase() + (side === 'back' ? 'b' : '') + '">' + (side === 'back' ? HSCards.back(id, order) : HSCards.front(id, cardOf(stu), order)) + '</div>';
 }
 
 function renderGrid() {
@@ -955,8 +719,8 @@ function renderGrid() {
   if (!grid) return;
   grid.innerHTML = '';
   
-  var selectedArr = Object.values(S.selected);
-  var sampleStudent = selectedArr.length > 0 ? selectedArr[0] : null;
+  var student = chosen()[0], order = orderNow();
+  if (!student) return;
 
   TPLS.forEach(function (t) {
     var sc = document.createElement('div');
@@ -964,8 +728,8 @@ function renderGrid() {
     sc.id = 'tsc-' + t.id;
     sc.innerHTML = '<div class="tpl-flip-hint">flip ⟳</div><div class="tpl-check">✓</div>' +
       '<div class="tpl-body" id="tb-' + t.id + '">' +
-        '<div class="tpl-face"><div class="icard ' + t.id.toLowerCase() + '">' + front(t.id, sampleStudent) + '</div></div>' +
-        '<div class="tpl-backface"><div class="icard ' + t.id.toLowerCase() + 'b">' + back(t.id, sampleStudent) + '</div></div>' +
+        '<div class="tpl-face">' + cardFace(t.id, 'front', student, order) + '</div>' +
+        '<div class="tpl-backface">' + cardFace(t.id, 'back', student, order) + '</div>' +
       '</div>' +
       '<div class="tpl-label"><div class="tpl-label-name">' + t.name + '</div><div class="tpl-label-desc">' + t.desc + '</div></div>';
     sc.addEventListener('click', function () { clickTpl(t.id, t.name); });
@@ -996,12 +760,11 @@ function updateTplPreview(id, name) {
   document.getElementById('tplPTitle').textContent = name;
   document.getElementById('tplPBadge').textContent = '✦ ' + id + ' Selected';
   
-  var selectedArr = Object.values(S.selected);
-  var sampleStudent = selectedArr.length > 0 ? selectedArr[0] : null;
-
+  var student = chosen()[0], order = orderNow();
+  if (!student) return;
   document.getElementById('tplPCards').innerHTML =
-    '<div class="preview-item"><div class="preview-item-label">Front Side</div><div class="preview-card-big"><div class="icard ' + id.toLowerCase() + '">' + front(id, sampleStudent) + '</div></div></div>' +
-    '<div class="preview-item"><div class="preview-item-label">Back Side</div><div class="preview-card-big"><div class="icard ' + id.toLowerCase() + 'b">' + back(id, sampleStudent) + '</div></div></div>';
+    '<div class="preview-item"><div class="preview-item-label">Front Side</div><div class="preview-card-big' + (id === 'T11' ? ' wide' : '') + '">' + cardFace(id, 'front', student, order) + '</div></div>' +
+    '<div class="preview-item"><div class="preview-item-label">Back Side</div><div class="preview-card-big' + (id === 'T11' ? ' wide' : '') + '">' + cardFace(id, 'back', student, order) + '</div></div>';
 }
 
 // ════════════════════════════════════════════════════════════════════
@@ -1026,105 +789,23 @@ function pickPos(el, v) {
 // ════════════════════════════════════════════════════════════════════
 //  STEP 5 — PREVIEW + COST
 // ════════════════════════════════════════════════════════════════════
-function renderFinal() {
-  var selectedArr = Object.values(S.selected);
-  if (selectedArr.length === 0) return;
-
-  if (S.previewIndex === undefined) S.previewIndex = 0;
-  
-  if (S.previewIndex >= selectedArr.length) S.previewIndex = 0;
-  if (S.previewIndex < 0) S.previewIndex = selectedArr.length - 1;
-
-  var student = selectedArr[S.previewIndex];
-  var id = S.tpl;
-
-  var html = `
-    <div style="text-align:center; margin-bottom: 18px; display:flex; align-items:center; justify-content:center; gap:16px;">
-      <button class="btn btn-out" style="padding: 6px 14px;" onclick="S.previewIndex--; renderFinal();">❮</button>
-      <div>
-        <div style="font-size:12px; color:var(--silver); font-weight:600; font-family:'IBM Plex Mono',monospace; text-transform:uppercase; letter-spacing:1px; margin-bottom:4px;">
-          Peview ${S.previewIndex + 1} of ${selectedArr.length}
-        </div>
-        <div style="font-family:'Playfair Display',serif; font-size:18px; color:var(--gold);">
-          ${escapeHtml(student.name)}
-        </div>
-      </div>
-      <button class="btn btn-out" style="padding: 6px 14px;" onclick="S.previewIndex++; renderFinal();">❯</button>
-    </div>
-
-    <div style="display:flex; justify-content:center; gap:32px; flex-wrap:wrap;">
-       <div>
-         <div style="font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:2px;color:var(--muted);text-transform:uppercase;margin-bottom:10px;text-align:center">Front Side</div>
-         <div style="width:190px; margin:0 auto"><div class="icard ${id.toLowerCase()}" style="border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.6)">${front(id, student)}</div></div>
-       </div>
-       <div>
-         <div style="font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:2px;color:var(--muted);text-transform:uppercase;margin-bottom:10px;text-align:center">Back Side</div>
-         <div style="width:190px; margin:0 auto"><div class="icard ${id.toLowerCase()}b" style="border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.6)">${back(id, student)}</div></div>
-       </div>
-    </div>
-  `;
-  
-  document.getElementById('finalPreview').innerHTML = html;
-  document.getElementById('finalPreview').style.display = 'block';
-}
-
-// ════════════════════════════════════════════════════════════════════
-//  STEP 5 — PREVIEW + COST (LIVE VERIFIER CAROUSEL)
-// ════════════════════════════════════════════════════════════════════
 function renderLivePreview() {
   const container = document.getElementById('live-preview-container');
   const counter = document.getElementById('preview-counter');
-  
-  if (!S.students || S.students.length === 0) {
-    if (container) container.innerHTML = `<div style="color: var(--muted); font-family: 'IBM Plex Mono', monospace;">No student data uploaded yet.</div>`;
-    if (counter) counter.textContent = "Student 0 of 0";
+  const list = chosen();
+  if (!list.length) {
+    container.innerHTML = '<div style="color: var(--muted);">No student chosen yet.</div>';
+    counter.textContent = 'Student 0 of 0';
     return;
   }
-
-  // 1. Safeguard the index
-  if (S.previewIndex === undefined || S.previewIndex < 0) S.previewIndex = 0;
-  if (S.previewIndex >= S.students.length) S.previewIndex = S.students.length - 1;
-
-  // 2. Get the current student & correct template class
-  const stu = S.students[S.previewIndex];
-  const tplClass = (S.tpl || 'T01').toLowerCase();
-
-  // 🚨 FIX: Determine if it's Landscape or Portrait so it doesn't get cut off!
-  const isLandscape = (S.tpl === 'T11'); 
-  const cardW = isLandscape ? '86mm' : '54mm';
-  const cardH = isLandscape ? '54mm' : '86mm';
-
-  // 3. Inject the Front and Back cards with dynamic dimensions
-  if (container) {
-    container.innerHTML = `
-      <div class="icard ${tplClass}" style="width: ${cardW}; height: ${cardH}; position: relative; box-shadow: 0 15px 35px rgba(0,0,0,0.4); flex-shrink: 0; border-radius: 6px; overflow: hidden; background: #fff;">
-        ${front(S.tpl, stu)}
-      </div>
-      <div class="icard ${tplClass}b" style="width: ${cardW}; height: ${cardH}; position: relative; box-shadow: 0 15px 35px rgba(0,0,0,0.4); flex-shrink: 0; border-radius: 6px; overflow: hidden; background: #fff;">
-        ${back(S.tpl, stu)}
-      </div>
-    `;
-  }
-
-  // 4. Update the Counter text
-  if (counter) {
-    counter.textContent = `Student ${S.previewIndex + 1} of ${S.students.length}`;
-  }
+  S.previewIndex = Math.min(list.length - 1, Math.max(0, S.previewIndex || 0));
+  const stu = list[S.previewIndex];
+  const order = orderNow(), wide = S.tpl === 'T11' ? ' wide' : '';
+  container.innerHTML = '<div class="live-card' + wide + '">' + cardFace(S.tpl, 'front', stu, order) + '</div><div class="live-card' + wide + '">' + cardFace(S.tpl, 'back', stu, order) + '</div>';
+  counter.textContent = 'Student ' + (S.previewIndex + 1) + ' of ' + list.length;
 }
-
-function nextPreviewStudent() {
-  if (S.students && S.previewIndex < S.students.length - 1) {
-    S.previewIndex++;
-    renderLivePreview();
-  }
-}
-
-function prevPreviewStudent() {
-  if (S.students && S.previewIndex > 0) {
-    S.previewIndex--;
-    renderLivePreview();
-  }
-}
+function nextPreviewStudent() { S.previewIndex = (S.previewIndex || 0) + 1; renderLivePreview(); }
+function prevPreviewStudent() { S.previewIndex = (S.previewIndex || 0) - 1; renderLivePreview(); }
 
 function pricing() {
   var qty   = selectedCount();
@@ -1160,41 +841,31 @@ function updateCost() {
 // ════════════════════════════════════════════════════════════════════
 function buildOrderPayload() {
   var p = pricing();
-  var studentIds = Object.keys(S.selected);
-  var students = studentIds.map(function (id) {
-    var s = S.selected[id];
-    return {
-      studentId:  id,
-      name:       s.name,
-      rollNo:     s.rollNo || null,
-      photoUrl:   S.photos[id] || s.photo || null,
-    };
-  });
+  var i = inst();
   return {
-    institutionName:  document.getElementById('instName').value || S.name,
-    institutionPhone: document.getElementById('instPhone').value || null,
-    institutionCity:  document.getElementById('instCity').value || null,
-    institutionAddr:  document.getElementById('instAddr').value || null,
+    institutionName:  i.name,
+    institutionPhone: i.phone || null,
+    institutionCity:  i.city || null,
+    institutionAddr:  i.addr || null,
     logoUrl:          S.logoUrl,
-    logoZoom:         S.logoZoom, // <-- ADD THIS
-    logoPosX:         S.logoPosX, // <-- ADD THIS
-    logoPosY:         S.logoPosY, // <-- ADD THIS
+    logoZoom:         S.logoZoom,
+    logoPosX:         S.logoPosX,
+    logoPosY:         S.logoPosY,
     signatureUrl:     S.signatureUrl,
-    sigZoom:          S.sigZoom,  // <-- ADD THIS
-    sigPosX:          S.sigPosX,  // <-- ADD THIS
-    sigPosY:          S.sigPosY,  // <-- ADD THIS
+    sigZoom:          S.sigZoom,
+    sigPosX:          S.sigPosX,
+    sigPosY:          S.sigPosY,
     schoolBgUrl:      S.schoolBgUrl,
-    bgOpacity:        S.bgOpacity, // 🚨 NEW FIX: Save Opacity to DB
-    bgZoom:           S.bgZoom,    // 🚨 NEW FIX: Save Bg Zoom to DB
-    bgPosX:           S.bgPosX,    // 🚨 NEW FIX: Save Bg X to DB
-    bgPosY:           S.bgPosY,    // 🚨 NEW FIX: Save Bg Y to DB
+    bgOpacity:        S.bgOpacity,
+    bgZoom:           S.bgZoom,   
+    bgPosX:           S.bgPosX,   
+    bgPosY:           S.bgPosY,   
     classId:          S.selectedClassId,
     selectedFields:   S.fields,
     templateId:       S.tpl,
     cardQuality:      p.q,
     cardCount:        p.qty,
-    students:         students,
-    studentIds:       studentIds,
+    studentIds:       Object.keys(S.selected),
     strapRequired:    p.strap,
     strapStyle:       p.strap ? S.strapStyle : null,
     strapPrint:       (document.getElementById('strapPrintToggle') || {}).checked || false,
@@ -1222,12 +893,15 @@ function initiatePayment() {
 function placeOrderNow() {
   var btn = document.getElementById('payBtn');
   if (selectedCount() === 0) { showToast('No students selected', 'error'); return; }
+  var i = inst();
+  var need = [!i.name && 'the school\'s name', !i.phone && 'the contact number', !i.addr && 'the address'].filter(Boolean);
+  if (need.length) { goStep(1); showToast('Please fill in ' + need.join(', ') + ': it is printed on every card', 'error'); return; }
   
   var missing = Object.values(S.selected).filter(function (s) { return !(S.photos[String(s._id)] || s.photo); });
   if (missing.length && !confirm(missing.length + ' selected student(s) have no photo. Place the order anyway?')) return;
 
   btn.disabled = true; 
-  btn.textContent = 'Submitting Test Order...';
+  btn.textContent = 'Placing the order…';
   
   var payload = buildOrderPayload();
 
@@ -1235,6 +909,8 @@ function placeOrderNow() {
     .then(function (data) {
       if (!data || !data.success) throw new Error((data && data.message) || 'Failed to place order');
       
+      draftOn = false;      // ordered: nothing to resume
+      apiPost(API_ICARD_DRAFT, { draftState: null }, true).catch(function () {});
       document.getElementById('sOrdId').textContent = '#' + data.data.orderId;
       document.getElementById('successOverlay').classList.add('show');
     })
@@ -1243,7 +919,7 @@ function placeOrderNow() {
     })
     .finally(function () { 
       btn.disabled = false; 
-      btn.textContent = '💳 Place Order (Test Mode)'; 
+      btn.textContent = '📦 Place Order'; 
     });
 }
 
@@ -1254,197 +930,141 @@ function showToast(msg, type) {
   var t = document.getElementById('toast');
   t.textContent = msg;
   t.className = 'toast ' + (type || '') + ' show';
-  setTimeout(function () { t.classList.remove('show'); }, 2800);
+  clearTimeout(showToast.timer);
+  showToast.timer = setTimeout(function () { t.classList.remove('show'); }, type === 'error' ? 6000 : 2800);
 }
 function escapeHtml(s) {
   return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 function escapeAttr(s) {
-  return String(s == null ? '' : s).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  return escapeHtml(s).replace(/'/g, '&#39;');
 }
 
-(function prefillInstitution() {
-  try {
-    var name = localStorage.getItem('institutionName');
-    if (name) { var el = document.getElementById('instName'); if (el && !el.value) { el.value = name; S.name = name; } }
-  } catch (e) {}
-})();
-
-
+/* The school's details from its profile (name, phone, address, logo); each can be changed here for the cards. */
+function prefillInstitution() {
+  return apiGet(API_ENDPOINTS.INSTITUTION_PROFILE, true).then(function (r) {
+    var d = r.data || {}, a = d.address || {}, c = d.contactsFull || {};      // (contacts is masked: 983700****)
+    var put = function (id, v) { var el = document.getElementById(id); if (el && !el.value.trim() && v) el.value = v; };
+    put('instName', d.name);
+    put('instPhone', c.mobile1);
+    put('instCity', [a.city, a.state].filter(Boolean).join(', '));
+    put('instAddr', typeof a === 'string' ? a : [a.location, a.city, a.district, a.state].filter(Boolean).join(', '));
+    S.email = c.email || '';
+    if (d.logo && !S.logoUrl) { S.logoUrl = d.logo; showAsset('logo'); evaluateMasterPanel(); }
+    syncName();
+  });
+}
 
 // ════════════════════════════════════════════════════════════════════
-//  CLOUD DRAFT SYNC & BOOT
+//  THE SCHOOL'S ORDERS
 // ════════════════════════════════════════════════════════════════════
-var lastSavedDraftStr = "";
+var ORDER_STATUS = { new: 'Received', processing: 'Being printed', shipped: 'Sent', delivered: 'Delivered', cancelled: 'Cancelled' };
+function loadOrders() {
+  var box = document.getElementById('ordersCard');
+  if (!box || (localStorage.getItem('userType') || '') === 'staff') return;      // orders belong to the school login
+  apiGet(API_BASE_URL + '/icard/orders?limit=10', true).then(function (r) {
+    var list = (r.data && r.data.orders) || [];
+    if (!list.length) return;
+    box.dataset.has = '1';
+    document.getElementById('ordersList').innerHTML = list.map(function (o) {
+      var open = o.status === 'new' && o.paymentStatus !== 'paid';
+      return '<div class="order-row"><div><b>#' + escapeHtml(o.orderId) + '</b><small>' + new Date(o.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) +
+        ' · ' + o.cardCount + ' card' + (o.cardCount === 1 ? '' : 's') + ' · ₹' + Number(o.totalAmount || 0).toLocaleString('en-IN') + '</small></div>' +
+        '<div class="order-state ' + escapeAttr(o.status) + '">' + escapeHtml(ORDER_STATUS[o.status] || o.status) + '</div>' +
+        '<div class="order-pay">' + (o.status === 'cancelled' ? '' : o.paymentStatus === 'paid' ? '✓ Paid' : 'Not paid yet') + '</div>' +
+        (open ? '<button class="mini-btn" onclick="cancelOrder(\'' + o._id + '\', this)">Cancel order</button>' : '') + '</div>';
+    }).join('');
+    if (S.step === 1) box.style.display = 'block';
+  }).catch(function () {});
+}
+function cancelOrder(id, btn) {
+  if (!confirm('Cancel this I-Card order?')) return;
+  btn.disabled = true;
+  apiPut(API_BASE_URL + '/icard/orders/' + id + '/cancel', {}, true)
+    .then(function () { showToast('Order cancelled', 'success'); loadOrders(); })
+    .catch(function (e) { btn.disabled = false; showToast(e.message, 'error'); });
+}
+
+// ════════════════════════════════════════════════════════════════════
+//  DRAFT: an unfinished order is kept on the server, so it can be continued later or on another computer
+// ════════════════════════════════════════════════════════════════════
+var draftOn = false;          // nothing is saved before the saved draft was looked at
+var lastSavedDraftStr = '';
+var DRAFT_KEYS = ['fields', 'tpl', 'strapStyle', 'strapPos', 'logoUrl', 'logoZoom', 'logoPosX', 'logoPosY', 'signatureUrl', 'sigZoom', 'sigPosX', 'sigPosY',
+  'schoolBgUrl', 'bgOpacity', 'bgZoom', 'bgPosX', 'bgPosY', 'selectedClassId'];
+var DRAFT_INPUTS = ['instName', 'instPhone', 'instCity', 'instAddr', 'cardQuality', 'strapText'];
+var DRAFT_CHECKS = ['strapToggle', 'strapPrintToggle', 'laminationToggle', 'holeToggle'];
+
+function draftNow() {
+  var d = { state: { step: S.step, selectedIds: Object.keys(S.selected), classIds: [] }, inputs: {}, checks: {} };
+  DRAFT_KEYS.forEach(function (k) { d.state[k] = S[k]; });
+  chosen().forEach(function (s) {
+    var cid = String((s.classId && s.classId._id) || s.classId || '');
+    if (cid && d.state.classIds.indexOf(cid) < 0) d.state.classIds.push(cid);
+  });
+  DRAFT_INPUTS.forEach(function (id) { d.inputs[id] = document.getElementById(id).value || ''; });
+  DRAFT_CHECKS.forEach(function (id) { d.checks[id] = document.getElementById(id).checked; });
+  return d;
+}
+// only opened and looked at: nothing worth keeping
+function worthKeeping(d) {
+  var s = (d && d.state) || {};
+  return !!((s.selectedIds || []).length || s.signatureUrl || s.schoolBgUrl);
+}
 
 function syncDraftToCloud() {
-  // 1. Build a microscopic, 100% safe payload manually
-  var tinyState = {
-    step: S.step,
-    fields: S.fields,
-    tpl: S.tpl,
-    strapStyle: S.strapStyle,
-    strapPos: S.strapPos,
-    flipped: S.flipped,
-    logoUrl: S.logoUrl,
-    logoZoom: S.logoZoom, // <-- ADD THIS
-    logoPosX: S.logoPosX, // <-- ADD THIS
-    logoPosY: S.logoPosY, // <-- ADD THIS
-    signatureUrl: S.signatureUrl,
-    sigZoom: S.sigZoom,   // <-- ADD THIS
-    sigPosX: S.sigPosX,   // <-- ADD THIS
-    sigPosY: S.sigPosY,   // <-- ADD THIS
-    schoolBgUrl: S.schoolBgUrl,
-    bgOpacity: S.bgOpacity,
-    bgZoom: S.bgZoom,
-    bgPosX: S.bgPosX,
-    bgPosY: S.bgPosY,
-    selectedClassId: S.selectedClassId,
-    selectedIds: Object.keys(S.selected),
-    photos: S.photos
-  };
-
-  var draftPayload = {
-    state: tinyState,
-    inputs: {
-      instName: document.getElementById('instName').value || '',
-      instPhone: document.getElementById('instPhone').value || '',
-      instCity: document.getElementById('instCity').value || '',
-      instAddr: document.getElementById('instAddr').value || ''
-    }
-  };
-
-  var currentStr = JSON.stringify(draftPayload);
-  if (currentStr === lastSavedDraftStr) return;
-
-  apiPost(API_ICARD_DRAFT, { draftState: draftPayload }, true)
-    .then(function(r) { if (r && r.success) lastSavedDraftStr = currentStr; })
-    .catch(function(e) { console.warn("Draft skip:", e); }); 
+  if (!draftOn) return;
+  var d = draftNow(), str = JSON.stringify(d);
+  if (str === lastSavedDraftStr || !worthKeeping(d)) return;
+  apiPost(API_ICARD_DRAFT, { draftState: d }, true)
+    .then(function () { lastSavedDraftStr = str; })
+    .catch(function (e) { console.warn('Draft not saved:', e.message); });
 }
-
-// Auto-save silently every 15 seconds
 setInterval(syncDraftToCloud, 15000);
 
-// BOOT LOGIC (Check for cloud draft)
-apiGet(API_ICARD_DRAFT, true).then(function(r) {
-  if (r && r.success && r.data) {
-    if (confirm('You have an unsaved I-Card order draft from a previous session.\n\nWould you like to resume it?')) {
-      
-      var saved = r.data.state || {};
-      
-      // 1. Safely restore basic values
-      var targetStep = saved.step || 1;
-      S.fields = saved.fields || ['name', 'class', 'rollno', 'dob'];
-      S.tpl = saved.tpl || 'T01';
-      S.strapStyle = saved.strapStyle || 'S01';
-      S.strapPos = saved.strapPos || 'center';
-      S.flipped = saved.flipped || null;
-      S.logoUrl = saved.logoUrl || null;
-      S.signatureUrl = saved.signatureUrl || null;
-      S.schoolBgUrl = saved.schoolBgUrl || null;
-      S.bgOpacity = saved.bgOpacity !== undefined ? saved.bgOpacity : 12;
-      S.bgZoom = saved.bgZoom !== undefined ? saved.bgZoom : 200;
-      S.bgPosX = saved.bgPosX !== undefined ? saved.bgPosX : 50;
-      S.bgPosY = saved.bgPosY !== undefined ? saved.bgPosY : 50;
-      S.selectedClassId = saved.selectedClassId || '';
-      
-      var selectedIdsToRestore = saved.selectedIds || [];
-      lastSavedDraftStr = JSON.stringify(r.data);
+function restoreDraft(d) {
+  var s = d.state || {}, inputs = d.inputs || {}, checks = d.checks || {};
+  DRAFT_KEYS.forEach(function (k) { if (s[k] !== undefined && s[k] !== null) S[k] = s[k]; });
+  DRAFT_INPUTS.forEach(function (id) { if (inputs[id]) document.getElementById(id).value = inputs[id]; });
+  DRAFT_CHECKS.forEach(function (id) { if (checks[id] !== undefined) document.getElementById(id).checked = checks[id]; });
+  toggleStrap(); toggleStrapPrint();
+  document.querySelectorAll('.strap-chip').forEach(function (c) { c.classList.toggle('on', c.dataset.val === S.strapStyle); });
+  document.querySelectorAll('.pos-btn').forEach(function (c) { c.classList.toggle('on', c.dataset.pos === S.strapPos); });
+  ['logo', 'signature', 'schoolBg'].forEach(showAsset);
+  [['zoom', S.logoZoom], ['posX', S.logoPosX], ['posY', S.logoPosY]].forEach(function (x) { updateAssetSettings('logo', x[0], x[1]); });
+  [['zoom', S.sigZoom], ['posX', S.sigPosX], ['posY', S.sigPosY]].forEach(function (x) { updateAssetSettings('signature', x[0], x[1]); });
+  [['opacity', S.bgOpacity], ['zoom', S.bgZoom], ['posX', S.bgPosX], ['posY', S.bgPosY]].forEach(function (x) { updateBgSettings(x[0], x[1]); });
+  evaluateMasterPanel();
+  syncName();
 
-      // 2. Restore Step 1 text inputs
-      if (r.data.inputs) {
-        if(r.data.inputs.instName) document.getElementById('instName').value = r.data.inputs.instName;
-        if(r.data.inputs.instPhone) document.getElementById('instPhone').value = r.data.inputs.instPhone;
-        if(r.data.inputs.instCity) document.getElementById('instCity').value = r.data.inputs.instCity;
-        if(r.data.inputs.instAddr) document.getElementById('instAddr').value = r.data.inputs.instAddr;
-      }
-
-      // 3. Restore Images & Sliders
-      if (S.logoUrl) { 
-          document.getElementById('logoPrev').src = S.logoUrl; document.getElementById('logoPrev').style.display='block'; 
-          document.getElementById('logoIcon').style.display='none'; document.getElementById('logoDel').style.display='flex'; 
-          
-          updateAssetSettings('logo', 'zoom', S.logoZoom);
-          updateAssetSettings('logo', 'posX', S.logoPosX);
-          updateAssetSettings('logo', 'posY', S.logoPosY);
-      }
-      if (S.signatureUrl) { 
-          document.getElementById('sigPrev').src = S.signatureUrl; document.getElementById('sigPrev').style.display='block'; 
-          document.getElementById('sigIcon').style.display='none'; document.getElementById('sigDel').style.display='flex'; 
-          
-          updateAssetSettings('signature', 'zoom', S.sigZoom);
-          updateAssetSettings('signature', 'posX', S.sigPosX);
-          updateAssetSettings('signature', 'posY', S.sigPosY);
-      }
-      if (S.schoolBgUrl) { 
-          document.getElementById('schoolBgPrev').src = S.schoolBgUrl; document.getElementById('schoolBgPrev').style.display='block'; 
-          document.getElementById('schoolBgIcon').style.display='none'; document.getElementById('schoolBgDel').style.display='flex'; 
-          
-          updateBgSettings('opacity', S.bgOpacity);
-          updateBgSettings('zoom', S.bgZoom);
-          updateBgSettings('posY', S.bgPosY);
-          updateBgSettings('posX', S.bgPosX);
-      }
-
-      // 🚨 NEW: Set up the unified panel
-      evaluateMasterPanel();
-      
-      // 4. Go to step and Re-hydrate Grid Data
-      goStep(targetStep);
-      
-      if (targetStep >= 2 && S.selectedClassId) {
-        // Add cache buster here too!
-        apiGet(API_ENDPOINTS.STUDENTS + '?classId=' + encodeURIComponent(S.selectedClassId) + '&limit=9999&isActive=true&_t=' + Date.now(), true)
-          .then(function (sr) {
-              var list = sr.data || [];
-              S.studentsByClass[S.selectedClassId] = list;
-              S.students = list;
-              S.selected = {};
-              
-              // 🚨 Safely restore photos from the draft
-              S.photos = saved.photos || {}; 
-              
-              list.forEach(function(stu) {
-                  // Failsafe: Sync DB photos with Draft photos
-                  if (stu.photo && !S.photos[String(stu._id)]) {
-                      S.photos[String(stu._id)] = stu.photo;
-                  }
-                  if (selectedIdsToRestore.includes(String(stu._id))) {
-                      S.selected[String(stu._id)] = stu;
-                  }
-              });
-              
-              document.getElementById('classSelect').value = S.selectedClassId;
-              renderStudents();
-              if (targetStep >= 3) { renderFields(); renderGrid(); }
-              if (targetStep === 5) { S.previewIndex = 0; renderLivePreview(); updateCost(); }
-          });
-      } else if (targetStep >= 3) {
-    renderFields(); renderGrid();
+  // the chosen students can come from several classes
+  var want = {}, classIds = (s.classIds || []).slice();
+  (s.selectedIds || []).forEach(function (id) { want[id] = true; });
+  if (S.selectedClassId && classIds.indexOf(S.selectedClassId) < 0) classIds.push(S.selectedClassId);
+  return loadClasses().then(function () { return Promise.all(classIds.map(loadStudentsOf)); }).then(function (lists) {
+    lists.forEach(function (list) { list.forEach(function (st) { if (want[String(st._id)]) S.selected[String(st._id)] = st; }); });
+    S.students = S.studentsByClass[S.selectedClassId] || [];
+    var step = Number(s.step) || 1, left = Object.keys(want).length - selectedCount();
+    goStep(selectedCount() ? step : Math.min(step, 2));
+    if (S.selectedClassId) { fillClassDropdown(); renderStudents(); }
+    showToast('Your unfinished order is back' + (left > 0 ? ' (' + left + ' of the chosen students are no longer in the class list)' : ''), left > 0 ? 'error' : 'success');
+  });
 }
 
-      showToast('Draft restored from cloud ☁️', 'success');
-    } else {
-      apiPost(API_ICARD_DRAFT, { draftState: null }, true);
-      goStep(1);
-    }
-  } else {
-    goStep(1);
-  }
-}).catch(function(err) {
-  console.warn("Draft corrupted. Wiping database block to self-heal.", err);
-  // 🚨 EMERGENCY SELF-HEAL: If GET fails due to a corrupted 500 error string, 
-  // it instantly sends a 'null' wipe command to the DB to fix your server!
-  apiPost(API_ICARD_DRAFT, { draftState: null }, true);
+(function boot() {
   goStep(1);
-});
+  loadOrders();
+  prefillInstitution().catch(function () {}).then(function () { return apiGet(API_ICARD_DRAFT, true); }).then(function (r) {
+    if (!worthKeeping(r.data)) return;
+    if (confirm('You have an I-Card order that is not finished.\n\nContinue with it?')) return restoreDraft(r.data);
+    return apiPost(API_ICARD_DRAFT, { draftState: null }, true);
+  }).catch(function (e) {
+    // the saved draft stays on the server (it used to be deleted when the internet was slow)
+    showToast('The unfinished order could not be loaded: ' + e.message, 'error');
+  }).then(function () { lastSavedDraftStr = JSON.stringify(draftNow()); draftOn = true; });
+})();
 
-function finishOrder() {
-  apiPost(API_ICARD_DRAFT, { draftState: null }, true); 
-  var overlay = document.getElementById('successOverlay');
-  if (overlay) overlay.classList.remove('show');
-  window.location.reload(); 
-}
+function finishOrder() { window.location.reload(); }
 
 function clearPhoto(studentId) {
   if(!confirm("Are you sure you want to completely remove this student's photo?")) return;
@@ -1457,6 +1077,8 @@ function clearPhoto(studentId) {
       delete S.photos[studentId];
       var s = S.students.find(function (x) { return String(x._id) === studentId; });
       if (s) s.photo = null;
+      if (S.selected[studentId]) S.selected[studentId].photo = null;
+      if (S.cards[studentId]) S.cards[studentId].photoUrl = null;
       
       showToast('Photo permanently deleted', 'success');
       renderStudents(); 
@@ -1466,7 +1088,10 @@ function clearPhoto(studentId) {
     });
 }
 
-function viewPhoto(url, name) {
+function viewPhoto(id) {
+  var s = S.selected[id] || S.students.find(function (x) { return String(x._id) === id; }) || {};
+  var url = S.photos[id] || s.photo, name = s.name || '';
+  if (!url) return;
   var html = 
     '<div class="cam-overlay show" id="photoViewer" style="z-index:1005;" onclick="this.remove()">' +
       '<div class="cam-box" style="padding:15px; max-width:500px;" onclick="event.stopPropagation()">' +
@@ -1482,85 +1107,6 @@ function viewPhoto(url, name) {
 }
 
 
-/* ══════════════════════════════════════════════════════════
-   ENTERPRISE RASTER ENGINE (JPEG PROOF GENERATOR)
-══════════════════════════════════════════════════════════ */
-async function downloadSampleProof() {
-  const btn = document.getElementById('proof-btn');
-  const originalText = btn ? btn.innerHTML : 'Download Sample Proof';
-  
-  if(btn) {
-    btn.innerHTML = '<span class="spinner" style="width:14px;height:14px;border-width:2px;display:inline-block;vertical-align:middle;"></span> Generating...';
-    btn.disabled = true;
-  }
-
-  try {
-    // 1. Grab the live preview cards already visible on the screen
-    const screenCards = document.querySelectorAll('#live-preview-container .icard');
-    if (screenCards.length === 0) {
-      alert("No preview cards found to capture.");
-      return;
-    }
-
-    // 2. Create a hidden off-screen container
-    const offScreen = document.createElement('div');
-    offScreen.style.position = 'fixed';
-    offScreen.style.left = '-9999px';
-    offScreen.style.top = '0';
-    offScreen.style.display = 'flex';
-    offScreen.style.gap = '20px';
-    offScreen.style.padding = '20px';
-    offScreen.style.background = '#ffffff';
-    document.body.appendChild(offScreen);
-
-    // 3. Determine Dimensions & Clone Cards
-    const isLandscape = (S.tpl === 'T11');
-    const cardW = isLandscape ? '86mm' : '54mm';
-    const cardH = isLandscape ? '54mm' : '86mm';
-
-    Array.from(screenCards).slice(0, 2).forEach(card => {
-      const clone = card.cloneNode(true);
-      clone.classList.add('proof-watermark'); 
-      clone.style.width = cardW;
-      clone.style.height = cardH;
-      clone.style.transform = 'none'; 
-      clone.style.position = 'relative';
-      clone.style.margin = '0';
-      offScreen.appendChild(clone);
-    });
-
-    // 4. Wait for images to attach
-    await new Promise(resolve => setTimeout(resolve, 500));
-
-    // 5. Take High-Res Screenshot
-    const canvas = await html2canvas(offScreen, {
-      scale: 2.5,
-      useCORS: true,
-      backgroundColor: '#ffffff',
-      logging: false
-    });
-
-    // 6. Download File
-    const imgData = canvas.toDataURL('image/jpeg', 0.9);
-    const link = document.createElement('a');
-    link.download = `HelloSchool_Unpaid_Proof.jpg`;
-    link.href = imgData;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    document.body.removeChild(offScreen);
-
-  } catch (err) {
-    console.error('Raster Engine Error:', err);
-    alert("Proof generation failed. Check the Console for the red error message.");
-  } finally {
-    if(btn) {
-      btn.innerHTML = originalText;
-      btn.disabled = false;
-    }
-  }
-}
-
 // ════════════════════════════════════════════════════════════════════
 //  PRINT / PDF GENERATION
 // ════════════════════════════════════════════════════════════════════
@@ -1569,7 +1115,7 @@ function printCards() {
     showToast('No students selected to print.', 'error');
     return;
   }
-  confirmFeesFirst('print the ID cards').then(function (go) { if (go) printCardsNow(); });
+  confirmFeesFirst('print the ID cards').then(function (go) { if (go) return loadCards().then(printCardsNow); });
 }
 
 function printCardsNow() {
@@ -1579,32 +1125,17 @@ function printCardsNow() {
     return;
   }
 
-  var id = S.tpl; 
-  
-  var printHtml = '<div style="text-align:center; font-family:\'DM Sans\',sans-serif; margin-bottom:10mm;">' +
-                  '<h2 style="margin:0; font-size:24px; color:#111;">' + escapeHtml(S.name) + ' — ID Cards</h2>' +
-                  '<p style="margin:5px 0 0; color:#555; font-size:14px;">Total Cards: ' + selectedArr.length + ' | Template: ' + id + '</p>' +
-                  '</div>';
-                  
-  printHtml += '<div class="print-grid">';
-  
-  selectedArr.forEach(function(student) {
-    var f = front(id, student);
-    var b = back(id, student);
-    
-    printHtml += 
-      '<div class="print-student-row">' +
-        '<div class="icard ' + id.toLowerCase() + '">' + f + '</div>' +
-        '<div class="icard ' + id.toLowerCase() + 'b">' + b + '</div>' +
-      '</div>';
-  });
-  
-  printHtml += '</div>';
-  
-  document.getElementById('printArea').innerHTML = printHtml;
+  var id = S.tpl, order = orderNow(), wide = id === 'T11';
+  // front and back side by side, at the real size of an ID card; the paper is turned so that they fit
+  var page = document.getElementById('hs-card-page') || document.head.appendChild(Object.assign(document.createElement('style'), { id: 'hs-card-page' }));
+  page.textContent = '@page { size: A4 ' + (wide ? 'portrait' : 'landscape') + '; margin: 8mm; }';
+
+  document.getElementById('printArea').innerHTML = '<div class="print-grid' + (wide ? ' wide' : '') + '">' + selectedArr.map(function (student) {
+    return '<div class="print-student-row">' + cardFace(id, 'front', student, order) + cardFace(id, 'back', student, order) + '</div>';
+  }).join('') + '</div>';
   showToast('Preparing PDF...', 'success');
-  
-  setTimeout(function() {
-    window.print();
-  }, 500);
+
+  // print only when every photo is really there (with many students they came after the print window had opened)
+  var pictures = Array.from(document.querySelectorAll('#printArea img')).map(function (im) { return im.decode().catch(function () {}); });
+  Promise.race([Promise.all(pictures), new Promise(function (ok) { setTimeout(ok, 30000); })]).then(function () { setTimeout(function () { window.print(); }, 200); });
 }

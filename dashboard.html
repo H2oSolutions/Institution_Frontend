@@ -64,7 +64,7 @@
 
         /* Stats */
         #stats-section { margin: var(--space-10) 0; }
-        #stats-section h2 { text-align: center; margin-bottom: var(--space-8); font-size: var(--text-4xl); background: var(--gradient-primary); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+        #stats-section h2 { text-align: center; margin-bottom: var(--space-8); font-size: var(--text-4xl); color: var(--primary-700, #4338ca); }
         #stats-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(220px,1fr)); gap: var(--space-6); }
         .stat-card { background: linear-gradient(135deg,var(--white) 0%,var(--gray-50) 100%); border-radius: var(--radius-2xl); padding: var(--space-8); text-align: center; box-shadow: var(--shadow-md); border: 2px solid var(--gray-200); transition: all var(--duration-300) var(--ease-out); position: relative; overflow: hidden; cursor: pointer; }
         .stat-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 5px; background: var(--gradient-primary); }
@@ -74,25 +74,6 @@
         .stat-card small { display: block; margin-top: var(--space-3); color: var(--gray-500); font-size: var(--text-sm); font-weight: 500; }
 
         /* Year-wise */
-        #yearwise-section { margin: var(--space-10) 0; }
-        #yearwise-section h2 { text-align: center; margin-bottom: var(--space-8); font-size: var(--text-4xl); color: var(--gray-900); }
-        #yearwise-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(280px,1fr)); gap: var(--space-6); }
-        .year-card { background: white; border-radius: 20px; padding: 24px; border: 2px solid #e5e7eb; box-shadow: 0 2px 12px rgba(0,0,0,0.06); transition: all 0.3s; position: relative; overflow: hidden; }
-        .year-card:hover { transform: translateY(-6px); box-shadow: 0 12px 30px rgba(0,0,0,0.12); border-color: #6366f1; }
-        .year-card.current-year { border-color: #10b981; }
-        .year-card.current-year::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px; background: linear-gradient(90deg,#10b981,#059669); }
-        .year-card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
-        .year-title { font-size: 1.2rem; font-weight: 900; color: #111827; }
-        .year-badge { font-size: 0.72rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; }
-        .year-badge.current  { background: #d1fae5; color: #065f46; }
-        .year-badge.previous { background: #f3f4f6; color: #6b7280; }
-        .year-stats-row { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; margin-bottom: 12px; }
-        .yr-stat { text-align: center; background: #f9fafb; border-radius: 10px; padding: 10px 6px; }
-        .yr-stat .num        { font-size: 1.5rem; font-weight: 900; color: #111827; line-height: 1; }
-        .yr-stat .num.green  { color: #10b981; }
-        .yr-stat .num.orange { color: #f59e0b; }
-        .yr-stat .num.purple { color: #8b5cf6; }
-        .yr-stat .lbl        { font-size: 0.68rem; color: #9ca3af; font-weight: 700; margin-top: 3px; text-transform: uppercase; }
 
         /* Setup Required Banner */
         #setup-required-banner {
@@ -327,6 +308,13 @@
         .sm-btn-danger:hover { background: #fee2e2; }
         .sm-error { color: #dc2626; font-size: 0.85rem; margin-top: -8px; margin-bottom: 16px; display: none; }
         .sm-error.show { display: block; }
+        .ed-open { margin-left: 10px; vertical-align: middle; background: #eef2ff; color: #4338ca; border: 1.5px solid #c7d2fe; border-radius: 999px; padding: 6px 14px; font-size: 0.8rem; font-weight: 700; cursor: pointer; font-family: inherit; }
+        .ed-open:hover { background: #e0e7ff; }
+        .ed-box form label { display: block; font-size: 0.78rem; font-weight: 700; color: var(--gray-700); margin-bottom: 12px; }
+        .ed-box form input { display: block; width: 100%; box-sizing: border-box; margin-top: 5px; padding: 10px 12px; border: 1.5px solid var(--gray-200); border-radius: 10px; font-size: 0.95rem; font-family: inherit; }
+        .ed-box form input:focus { outline: none; border-color: #6366f1; }
+        .ed-two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+        @media (max-width: 520px) { .ed-two { grid-template-columns: 1fr; } }
 
         /* Navigation */
         #navigation-section { margin: var(--space-10) 0; }
@@ -480,7 +468,7 @@
 
         @media(max-width:768px){
             #header{flex-direction:column;text-align:center;padding:var(--space-5)}
-            #stats-grid,#yearwise-grid{grid-template-columns:1fr}
+            #stats-grid{grid-template-columns:1fr}
             #profile-details{grid-template-columns:1fr}
             .nav-row-top,.nav-row-bottom{grid-template-columns:1fr;width:100%}
             .premium-features-row{flex-direction:column}
@@ -511,7 +499,7 @@
                     <div class="srb-icon">💳</div>
                     <div>
                         <p class="srb-text-head">⚠️ Action Required — Complete Payment Setup</p>
-                        <p class="srb-text-sub">You have an active subscription but parents <strong style="color:#fbbf24;">cannot pay fees online</strong> yet.<br>Add your bank account or UPI ID to enable online fee collection.</p>
+                        <p class="srb-text-sub">Fee Management is active, but parents <strong style="color:#fbbf24;">cannot pay fees online</strong> yet.<br>Add your bank account or UPI ID to enable online fee collection.</p>
                     </div>
                 </div>
                 <div class="srb-right">
@@ -523,7 +511,7 @@
 
         <!-- Profile -->
         <div id="profile-section">
-            <h2>🏫 Institution Profile</h2>
+            <h2>🏫 Institution Profile <button type="button" class="ed-open" onclick="openProfileEdit()">✏️ Edit details</button></h2>
             <div id="logo-container">
                 <img id="institution-logo" src="" alt="Institution Logo" style="display:none;">
             </div>
@@ -544,7 +532,7 @@
 
         <!-- Security code + Report emails: compact tiles side by side; tap a tile for the details -->
         <div class="dash-tiles">
-        <!-- Fee Delete/Edit Protection -->
+        <!-- The school's security code: asked before anything is edited or deleted, on every page -->
         <div id="security-banner" class="sec-loading" onclick="openTile('sec')" role="button" tabindex="0" title="Tap to see the history">
             <div>
                 <div class="banner-text indigo">🔒 <span id="sec-status-headline">Loading protection status…</span></div>
@@ -572,7 +560,7 @@
         <div id="sec-details-modal" class="tile-modal" onclick="if(event.target===this)closeTile('sec')">
             <div class="tile-box">
                 <button type="button" class="tile-x" onclick="closeTile('sec')" aria-label="Close">✕</button>
-                <h3>🔒 Fee Delete Protection</h3>
+                <h3>🔒 Security code</h3>
                 <div class="tile-sub" id="sec-details-sub"></div>
                 <div id="sec-history" style="display:none;"></div>
                 <div class="tile-actions"><button type="button" class="banner-btn indigo" id="sec-details-btn" onclick="closeTile('sec');openSecurityModal()">Change Code</button></div>
@@ -605,14 +593,41 @@
             </div>
         </div>
 
+        <!-- Edit the school's own details -->
+        <div id="profile-modal" class="tile-modal" onclick="if(event.target===this)closeProfileEdit()">
+            <div class="tile-box ed-box">
+                <button type="button" class="tile-x" onclick="closeProfileEdit()" aria-label="Close">✕</button>
+                <h3>✏️ School details</h3>
+                <div class="tile-sub">Name, address and phone are printed on receipts, certificates and report cards. Password-reset codes go to the email.</div>
+                <form id="profile-form" onsubmit="event.preventDefault();saveProfile()">
+                    <label>School name<input id="ed-name" maxlength="120" required></label>
+                    <div class="ed-two">
+                        <label>Address<input id="ed-location" maxlength="200" placeholder="Street, area, PIN"></label>
+                        <label>City<input id="ed-city" maxlength="60"></label>
+                        <label>District<input id="ed-district" maxlength="60"></label>
+                        <label>State<input id="ed-state" maxlength="60"></label>
+                        <label>Mobile 1<input id="ed-mobile1" type="tel" maxlength="16" required></label>
+                        <label>Mobile 2<input id="ed-mobile2" type="tel" maxlength="16"></label>
+                    </div>
+                    <label>Email<input id="ed-email" type="email" maxlength="120" required></label>
+                    <label>Logo (JPG or PNG)<input id="ed-logo" type="file" accept="image/png,image/jpeg"></label>
+                    <div class="sm-error" id="ed-error"></div>
+                    <div class="sm-actions">
+                        <button type="button" class="sm-btn-secondary" onclick="closeProfileEdit()">Cancel</button>
+                        <button type="submit" class="sm-btn-primary" id="ed-save">Save details</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
         <!-- Security Modal -->
         <div id="security-modal">
             <div class="sm-box">
                 <div class="sm-close" onclick="closeSecurityModal()">✕</div>
-                <h3 id="sm-title">🔒 Fee Delete Protection</h3>
+                <h3 id="sm-title">🔒 Security code</h3>
                 <p class="sm-desc" id="sm-desc">
-                    Set a code your staff must enter before they can edit or delete any fee payment receipt.
-                    Only you (logged in as the institution) can set or change it.
+                    One code for the whole school. It is asked before anything is edited or deleted: fees and receipts, expenses,
+                    students, staff, classes, logins, exams and sessions. Only you (the school login) can set or change it.
                 </p>
 
                 <div class="sm-field" id="sm-current-field" style="display:none;">
@@ -671,15 +686,6 @@
             </div>
         </div>
 
-        <!-- Year-wise Enrollment — hidden for now -->
-        <!-- <hr>
-        <div id="yearwise-section">
-            <h2>📅 Year-wise Enrollment</h2>
-            <div id="yearwise-grid">
-                <p style="text-align:center;color:#9ca3af;padding:20px;grid-column:1/-1;">Loading year data...</p>
-            </div>
-        </div> -->
-
         <hr>
 
         <!-- Navigation -->
@@ -692,7 +698,7 @@
                     <button class="nav-card nc-session" onclick="window.location.href='sessions.html'">
                         <span class="nc-top"><span class="nc-icon">🗓️</span><span class="nc-kicker">Once a year</span></span>
                         <span class="nc-title">New Session</span>
-                        <span class="nc-desc">Create next year (fees copied as they are), promote students, then switch.</span>
+                        <span class="nc-desc">Create next year, promote students to their new class, then switch the whole school.</span>
                         <span class="nc-go">Open <span class="nc-arrow">→</span></span>
                     </button>
                     <button class="nav-card nc-p1" onclick="goToPart1()">
@@ -715,18 +721,6 @@
                     </button>
                 </div>
 
-                <!-- Old Promotion & Data Management — replaced by New Session -->
-                <!-- <div class="nav-row-bottom">
-                    <button onclick="goToPromotion()">
-                        <div><h3>🎓 PROMOTION</h3><p>New Academic Year</p></div>
-                        <small>Promote students, handle pass/fail/sections, start new academic year.</small>
-                    </button>
-                    <button onclick="goToDataManagement()">
-                        <div><h3>⚙️ DATA MANAGEMENT</h3><p>Transfer & Cleanup</p></div>
-                        <small>Transfer students mid-year, bulk move classes, delete old year data.</small>
-                    </button>
-                </div> -->
-
                 <!-- PREMIUM ROW -->
                 <div class="premium-row">
                     <div class="premium-card" onclick="openPremiumModal()">
@@ -745,45 +739,45 @@
                         </div>
                         <div class="premium-divider"></div>
                         <div class="premium-features-row">
-                            <div class="pf-pill" id="pf-pill-fee" onclick="event.stopPropagation();goToFeature('fee')" style="cursor:pointer">
+                            <div class="pf-pill" id="pf-pill-fee" onclick="event.stopPropagation();openModule('fee')" style="cursor:pointer">
                                 <div class="pf-pill-icon">💰</div>
                                 <div class="pf-pill-text">
                                     <span class="pf-pill-name">Fee Management</span>
                                     <span class="pf-pill-sub">Collect, track & manage student fees</span>
                                 </div>
-                                <div class="pf-pill-price">₹999<small style="font-size:0.65rem;font-weight:600;opacity:0.6">/yr</small></div>
+                                <div class="pf-pill-price" data-ml-pill="fee">₹999<small style="font-size:0.65rem;font-weight:600;opacity:0.6">/yr</small></div>
                             </div>
-                            <div class="pf-pill" id="pf-pill-icard" onclick="event.stopPropagation();goToFeature('icard')" style="cursor:pointer">
+                            <div class="pf-pill" id="pf-pill-icard" onclick="event.stopPropagation();openModule('icard')" style="cursor:pointer">
                                 <div class="pf-pill-icon">🪪</div>
                                 <div class="pf-pill-text">
                                     <span class="pf-pill-name">I-Card Management</span>
                                     <span class="pf-pill-sub">Design & print student identity cards</span>
                                 </div>
-                                <div class="pf-pill-price">₹1499<small style="font-size:0.65rem;font-weight:600;opacity:0.6">/yr</small></div>
+                                <div class="pf-pill-price" data-ml-pill="icard">₹1499<small style="font-size:0.65rem;font-weight:600;opacity:0.6">/yr</small></div>
                             </div>
-                            <div class="pf-pill" id="pf-pill-exam" onclick="event.stopPropagation();goToExamManagement()" style="cursor:pointer">
+                            <div class="pf-pill" id="pf-pill-exam" onclick="event.stopPropagation();openModule('exam')" style="cursor:pointer">
                                 <div class="pf-pill-icon">📝</div>
                                 <div class="pf-pill-text">
                                     <span class="pf-pill-name">Exam Management</span>
-                                    <span class="pf-pill-sub">Admit cards &amp; exam tools</span>
+                                    <span class="pf-pill-sub">Marks, report cards &amp; admit cards</span>
                                 </div>
-                                <div class="pf-pill-price">Open →</div>
+                                <div class="pf-pill-price" data-ml-pill="exam">₹999<small style="font-size:0.65rem;font-weight:600;opacity:0.6">/yr</small></div>
                             </div>
-                            <div class="pf-pill" id="pf-pill-expense" onclick="event.stopPropagation();goToExpenseManagement()" style="cursor:pointer">
+                            <div class="pf-pill" id="pf-pill-expense" onclick="event.stopPropagation();openModule('expense')" style="cursor:pointer">
                                 <div class="pf-pill-icon">🧾</div>
                                 <div class="pf-pill-text">
                                     <span class="pf-pill-name">Expense Management</span>
                                     <span class="pf-pill-sub">Payees, dues, payments &amp; ledgers</span>
                                 </div>
-                                <div class="pf-pill-price">Free · Open →</div>
+                                <div class="pf-pill-price" data-ml-pill="expense">₹499<small style="font-size:0.65rem;font-weight:600;opacity:0.6">/yr</small></div>
                             </div>
-                            <div class="pf-pill activity-module" id="pf-pill-activity" onclick="event.stopPropagation();window.location.href='activity-management.html'" style="cursor:pointer">
+                            <div class="pf-pill activity-module" id="pf-pill-activity" onclick="event.stopPropagation();openModule('activity')" style="cursor:pointer">
                                 <div class="pf-pill-icon">🏆</div>
                                 <div class="pf-pill-text">
                                     <span class="pf-pill-name">Activity Management</span>
                                     <span class="pf-pill-sub">Prizes, certificates, TC &amp; CC</span>
                                 </div>
-                                <div class="pf-pill-price">Free · Open →</div>
+                                <div class="pf-pill-price" data-ml-pill="activity">₹499<small style="font-size:0.65rem;font-weight:600;opacity:0.6">/yr</small></div>
                             </div>
                         </div>
                         <div class="premium-card-bottom">
@@ -834,58 +828,59 @@
         <div class="pm-header">
             <div class="pm-icon-big">✦</div>
             <h2>Premium Features</h2>
-            <p>Choose the plan that works for your institution</p>
+            <p>Pick only the modules your school needs</p>
         </div>
         <div class="pm-features-grid">
-            <div class="pm-feat" onclick="goToFeature('fee')">
+            <div class="pm-feat" onclick="openModule('fee')">
                 <div class="pm-feat-tag">Popular</div>
                 <div class="pm-feat-icon">💰</div>
                 <div class="pm-feat-name">Fee Management</div>
                 <div class="pm-feat-desc">Define fee heads, assign to classes, set due months, track payments, send reminders.</div>
-                <div class="pm-feat-price">₹999 <span>/ year</span></div>
+                <div class="pm-feat-price" data-ml-card="fee">₹999 <span>/ year</span></div>
             </div>
-            <div class="pm-feat" onclick="goToFeature('icard')">
+            <div class="pm-feat" onclick="openModule('icard')">
                 <div class="pm-feat-tag">New</div>
                 <div class="pm-feat-icon">🪪</div>
                 <div class="pm-feat-name">I-Card Management</div>
                 <div class="pm-feat-desc">10 premium templates, custom fields, physical printing & delivery to your institution.</div>
-                <div class="pm-feat-price">₹1499 <span>/ year</span></div>
+                <div class="pm-feat-price" data-ml-card="icard">₹1499 <span>/ year</span></div>
             </div>
-            <div class="pm-feat" onclick="goToExamManagement()">
+            <div class="pm-feat" onclick="openModule('exam')">
                 <div class="pm-feat-tag">New</div>
                 <div class="pm-feat-icon">📝</div>
                 <div class="pm-feat-name">Exam Management</div>
-                <div class="pm-feat-desc">Generate examination admit cards — class-wise, 2 per page. More exam tools coming soon.</div>
-                <div class="pm-feat-price">₹799 <span>/ year</span></div>
+                <div class="pm-feat-desc">Marks entry, report cards and examination admit cards — class-wise, ready to print.</div>
+                <div class="pm-feat-price" data-ml-card="exam">₹999 <span>/ year</span></div>
             </div>
-            <div class="pm-feat" onclick="goToExpenseManagement()">
-                <div class="pm-feat-tag">Free</div>
+            <div class="pm-feat" onclick="openModule('expense')">
+                <div class="pm-feat-tag">New</div>
                 <div class="pm-feat-icon">🧾</div>
                 <div class="pm-feat-name">Expense Management</div>
                 <div class="pm-feat-desc">Track salaries, advances and bills with a ledger for every payee, and see who recorded each entry.</div>
-                <div class="pm-feat-price">Free</div>
+                <div class="pm-feat-price" data-ml-card="expense">₹499 <span>/ year</span></div>
             </div>
-            <div class="pm-feat activity-module" onclick="window.location.href='activity-management.html'">
-                <div class="pm-feat-tag">Free</div>
+            <div class="pm-feat activity-module" onclick="openModule('activity')">
+                <div class="pm-feat-tag">New</div>
                 <div class="pm-feat-icon">🏆</div>
                 <div class="pm-feat-name">Activity Management</div>
                 <div class="pm-feat-desc">Prizes and achievements, printable certificates, Transfer Certificate (TC) and Character Certificate (CC).</div>
-                <div class="pm-feat-price">Free</div>
+                <div class="pm-feat-price" data-ml-card="activity">₹499 <span>/ year</span></div>
             </div>
         </div>
-        <div class="pm-bundle" onclick="goToFeature('bundle')">
+        <div class="pm-bundle" id="pm-bundle" onclick="openModule('bundle')">
             <div class="pm-bundle-left">
                 <div class="pm-bundle-icon">🎁</div>
                 <div>
-                    <div class="pm-bundle-name">Bundle — Both Features</div>
-                    <div class="pm-bundle-sub">Fee Management + I-Card Management · Save ₹499</div>
+                    <div class="pm-bundle-name" id="pm-bundle-name">Everything — all 5 modules</div>
+                    <div class="pm-bundle-sub" id="pm-bundle-sub">Fee · I-Card · Exam · Expense · Activity · pick any modules on the next page</div>
                 </div>
             </div>
             <div class="pm-bundle-price">
-                <div class="big">₹1999</div>
-                <div class="save">You save ₹499 🎉</div>
+                <div class="big" id="pm-bundle-price">₹3499</div>
+                <div class="save" id="pm-bundle-save">You save ₹996 🎉</div>
             </div>
         </div>
+        <div style="text-align:center;margin-top:12px;font-size:.78rem;color:rgba(255,255,255,.45)">Prices are per year, plus 18% GST · switched on as soon as you pay</div>
     </div>
 </div>
 
@@ -904,7 +899,6 @@ document.addEventListener('DOMContentLoaded', function() {
     if (userType === 'staff')         { window.location.href = 'staff-dashboard.html'; return; }
     if (userType !== 'institution')   { showError('Unauthorized access.'); setTimeout(() => window.location.href='login.html',2000); return; }
     loadDashboardData();
-    loadYearStats();
     if (window.HSSession) HSSession.mount(document.getElementById('hdr-session'));
     loadSubscriptionStatus();
         loadPaymentSetupStatus();
@@ -923,6 +917,7 @@ async function loadDashboardData() {
         if (!response.success) throw new Error(response.message || 'Failed to load dashboard data');
         const data = response.data;
         if (!data) throw new Error('No data received from server');
+        profileData = data;
         hideLoading();
         hideLoadingSkeletons();
         displayLogo(data.logo);
@@ -937,95 +932,105 @@ async function loadDashboardData() {
 }
 
 // ══════════════════════════════════════════════════════════
-//  YEAR-WISE STATS + BANNERS
-// ══════════════════════════════════════════════════════════
-async function loadYearStats() {
-    try {
-        const token = localStorage.getItem('token') || localStorage.getItem('institutionToken');
-        const rawRes = await fetch(`${API_BASE_URL}/promotion/year-stats`, { headers: { Authorization: `Bearer ${token}` } });
-        const res = await rawRes.json();
-        if (!res.success) return;
-        // Removed old leftovers: the "Fee Defaulters Alert" (counted old fee notices) and the
-        // "Promotion Complete" banner (old promotion page; sessions now move on the Sessions page).
-        const { stats, currentAcademicYear } = res.data;
-        renderYearCards(stats, currentAcademicYear);
-    } catch (error) {
-        console.warn('Year stats error:', error);
-    }
-}
-
-function renderYearCards(stats, currentAcademicYear) {
-    const grid = document.getElementById('yearwise-grid');
-    if (!grid || !stats || !stats.length) return;
-    grid.innerHTML = [...stats].reverse().map(s => {
-        const isCurrent = s.year === currentAcademicYear;
-        return `<div class="year-card ${isCurrent?'current-year':''}">
-            <div class="year-card-header">
-                <div class="year-title">📅 ${s.year}</div>
-                <span class="year-badge ${isCurrent?'current':'previous'}">${isCurrent?'🟢 Active':'⏪ Past'}</span>
-            </div>
-            <div class="year-stats-row">
-                <div class="yr-stat"><div class="num green">${s.active}</div><div class="lbl">Active</div></div>
-                <div class="yr-stat"><div class="num purple">${s.graduated}</div><div class="lbl">Graduated</div></div>
-                <div class="yr-stat"><div class="num orange">${s.repeating}</div><div class="lbl">Repeating</div></div>
-            </div>
-            <div style="font-size:0.78rem;color:#9ca3af;text-align:center;margin-top:4px;">
-                Total: <strong style="color:#374151;">${s.total}</strong> students
-                ${s.newAdmissions>0?` &nbsp;·&nbsp; <strong style="color:#6366f1;">${s.newAdmissions} new</strong>`:''} 
-            </div>
-        </div>`;
-    }).join('');
-}
-
-// ══════════════════════════════════════════════════════════
 //  SUBSCRIPTION STATUS
 // ══════════════════════════════════════════════════════════
+const ML_PAGES = { fee:'fee-management.html', icard:'icard-management.html', exam:'exam-management.html', expense:'expense-management.html', activity:'activity-management.html' };
+let hsSub = null, hsSubLoaded = null;
+function fetchSubStatus() {
+    if (hsSubLoaded) return hsSubLoaded;
+    const token = localStorage.getItem('token');
+    hsSubLoaded = fetch(`${API_BASE_URL}/subscription/status`,{headers:{Authorization:`Bearer ${token}`}})
+        .then(r=>r.json()).then(d=>{ hsSub = (d && d.success) ? (d.data || null) : undefined; return hsSub; })
+        .catch(()=>{ hsSubLoaded = null; return undefined; });
+    return hsSubLoaded;
+}
 async function loadSubscriptionStatus() {
     try {
-        const token = localStorage.getItem('token');
-        if (!token) return;
-        const res  = await fetch(`${API_BASE_URL}/subscription/status`,{headers:{Authorization:`Bearer ${token}`}});
-        const data = await res.json();
-        if (!data.success || !data.data) return;
-        const sub = data.data;
-        if (sub.isExpired)     updatePremiumCard('expired', sub);
-        else if (sub.isActive) updatePremiumCard('active',  sub);
+        if (!localStorage.getItem('token')) return;
+        loadStorePrices();
+        const sub = await fetchSubStatus();
+        if (!sub) return;
+        updatePremiumCard(sub);
     } catch(err) { console.warn('Subscription status error:', err.message); }
 }
 
-function updatePremiumCard(state, sub) {
+// Prices from the module store (set in the admin panel). Staff can't buy, so they keep the printed prices.
+async function loadStorePrices() {
+    if (localStorage.getItem('userType') === 'staff') return;
+    try {
+        const r = await apiGet(`${API_BASE_URL}/store/catalog`, true);
+        if (!r || !r.success) return;
+        const mods = r.data.modules || [], bundles = r.data.bundles || [];
+        const inr = n => '₹' + Number(n).toLocaleString('en-IN');
+        mods.forEach(m => {
+            const pill = document.querySelector(`[data-ml-pill="${m.key}"]`), card = document.querySelector(`[data-ml-card="${m.key}"]`);
+            // free for every school (admin panel → Module store): no price is shown
+            if (pill && !pill.dataset.active) pill.innerHTML = m.freeNow ? 'Free' : `${inr(m.price)}<small style="font-size:0.65rem;font-weight:600;opacity:0.6">/yr</small>`;
+            if (card && !card.dataset.active) card.innerHTML = m.freeNow ? '🎁 Free <span>for every school</span>' : `${inr(m.price)} <span>/ year</span>`;
+            if (!m.visible) { if (pill) pill.closest('.pf-pill').style.display='none'; if (card) card.closest('.pm-feat').style.display='none'; }
+        });
+        // the free modules cost nothing anyway: a bundle is worth showing for two or more others, when it is cheaper
+        const paidOf = b => b.modules.filter(k => !(mods.find(m => m.key === k) || {}).freeNow);
+        const sumOf = b => paidOf(b).reduce((t, k) => t + ((mods.find(m => m.key === k) || {}).price || 0), 0);
+        const best = bundles.filter(b => b.visible && paidOf(b).length > 1 && sumOf(b) >= b.price).sort((x,y) => y.modules.length - x.modules.length)[0];
+        const box = document.getElementById('pm-bundle');
+        if (!best) { if (box) box.style.display='none'; return; }
+        const singles = sumOf(best);
+        box.dataset.bundle = best.key;
+        document.getElementById('pm-bundle-name').textContent = best.name;
+        document.getElementById('pm-bundle-sub').textContent  = best.modules.map(k => (mods.find(m=>m.key===k)||{name:k}).name.replace(' Management','')).join(' · ');
+        document.getElementById('pm-bundle-price').textContent = inr(best.price);
+        document.getElementById('pm-bundle-save').textContent  = singles > best.price ? `You save ${inr(singles-best.price)} 🎉` : (best.badge || '');
+    } catch (e) { console.warn('store prices:', e.message); }
+}
+
+function updatePremiumCard(sub) {
     const lockBadge = document.querySelector('.premium-lock-badge');
-    const pillFee   = document.querySelectorAll('.pf-pill')[0];
-    const pillIcard = document.querySelectorAll('.pf-pill')[1];
     const ctaBtn    = document.querySelector('.premium-cta-btn');
     const premTitle = document.querySelector('.premium-title-wrap h3');
     const premSub   = document.querySelector('.premium-title-wrap span');
-    const labels    = {fee:'Fee Management',icard:'I-Card Management',bundle:'Complete Bundle'};
-    const expDate   = new Date(sub.endDate).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'});
-
-    if (state === 'active') {
-        lockBadge.innerHTML = `<div class="lock-dot" style="background:#10b981;box-shadow:0 0 6px #10b981"></div> ✅ Active`;
-        lockBadge.style.cssText = 'background:rgba(16,185,129,0.15);border-color:rgba(16,185,129,0.4);color:#6ee7b7;display:flex;align-items:center;gap:6px;border-radius:999px;padding:6px 14px;font-size:0.75rem;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;flex-shrink:0;border:1.5px solid rgba(16,185,129,0.4)';
-        premTitle.textContent = `${labels[sub.plan]||'Premium'} — Active`;
-        premSub.textContent   = `Expires ${expDate} · ${sub.daysLeft} days left`;
-        ctaBtn.innerHTML      = 'Manage Features <span class="arrow">→</span>';
-        if (sub.plan==='fee'  ||sub.plan==='bundle'){pillFee.style.borderColor='rgba(16,185,129,0.5)';pillFee.style.background='rgba(16,185,129,0.07)';}
-        if (sub.plan==='icard'||sub.plan==='bundle'){pillIcard.style.borderColor='rgba(16,185,129,0.5)';pillIcard.style.background='rgba(16,185,129,0.07)';}
-        [['fee',pillFee],['icard',pillIcard]].forEach(function(x){ if (sub.plan===x[0]||sub.plan==='bundle'){ var pr=x[1].querySelector('.pf-pill-price'); if (pr) pr.textContent='Active · Open →'; } });
-        var pillExam = document.getElementById('pf-pill-exam');
-        if (pillExam && sub.features && sub.features.examManagement === true){pillExam.style.borderColor='rgba(16,185,129,0.5)';pillExam.style.background='rgba(16,185,129,0.07)';}
-        // ── Show Payment Setup card only if fee or bundle is active ──
-        if (sub.plan === 'fee' || sub.plan === 'bundle') {
-            hasFeeSubscription = true;
-            const row = document.getElementById('paymentSetupRow');
-            if (row) row.style.display = 'block';
+    const mods      = sub.modules || {};
+    const keys      = Object.keys(ML_PAGES);
+    const active    = keys.filter(k => mods[k] && mods[k].active);
+    const isFree    = k => mods[k].free && mods[k].source === 'free';       // free for every school (not bought, not given)
+    const own       = active.filter(k => !isFree(k));
+    const expired   = keys.filter(k => mods[k] && !mods[k].active && mods[k].expiredOn);
+    const fmtD      = d => new Date(d).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'});
+    const badge = (txt, rgb, col) => {
+        lockBadge.innerHTML = `<div class="lock-dot" style="background:rgb(${rgb});box-shadow:0 0 6px rgb(${rgb})"></div> ${txt}`;
+        lockBadge.style.cssText = `background:rgba(${rgb},0.15);color:${col};display:flex;align-items:center;gap:6px;border-radius:999px;padding:6px 14px;font-size:0.75rem;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;flex-shrink:0;border:1.5px solid rgba(${rgb},0.4)`;
+    };
+    keys.forEach(k => {
+        const m = mods[k] || {};
+        const pillPrice = document.querySelector(`[data-ml-pill="${k}"]`), card = document.querySelector(`[data-ml-card="${k}"]`);
+        const pill = pillPrice && pillPrice.closest('.pf-pill');
+        if (m.active) {
+            if (pill) { pill.style.borderColor='rgba(16,185,129,0.5)'; pill.style.background='rgba(16,185,129,0.07)'; }
+            const until = m.forever || !m.endDate ? '' : ` · till ${fmtD(m.endDate)}`;
+            if (pillPrice) { pillPrice.dataset.active='1'; pillPrice.textContent = isFree(k) ? 'Free · Open →' : 'Active · Open →'; }
+            if (card) { card.dataset.active='1'; card.innerHTML = `${isFree(k) ? '🎁 Free' : '✅ Active'} <span>${until.replace(' · ','')}</span>`; }
+        } else if (m.expiredOn) {
+            if (pill) { pill.style.borderColor='rgba(239,68,68,0.5)'; pill.style.background='rgba(239,68,68,0.07)'; }
+            if (pillPrice) { pillPrice.dataset.active='1'; pillPrice.textContent='Expired · Renew →'; }
         }
-    } else if (state === 'expired') {
-        lockBadge.innerHTML = `<div class="lock-dot" style="background:#ef4444;box-shadow:0 0 6px #ef4444"></div> ⚠️ Expired`;
-        lockBadge.style.cssText = 'background:rgba(239,68,68,0.15);border-color:rgba(239,68,68,0.4);color:#fca5a5;display:flex;align-items:center;gap:6px;border-radius:999px;padding:6px 14px;font-size:0.75rem;font-weight:700;text-transform:uppercase;flex-shrink:0;border:1.5px solid rgba(239,68,68,0.4)';
-        premTitle.textContent = 'Subscription Expired';
-        premSub.textContent   = `Expired on ${expDate} · Renew to continue`;
+    });
+    if (active.length) {
+        badge(`✅ ${active.length} of ${keys.length} active`, '16,185,129', '#6ee7b7');
+        premTitle.textContent = active.length === keys.length ? 'All modules — Active' : own.length ? 'Premium — Active' : 'Free for your school';
+        if (sub.renewalDate) premSub.textContent = `Renews ${fmtD(sub.renewalDate)} · ${sub.daysLeft} days left`;
+        else premSub.textContent = active.map(k => (k === 'icard' ? 'I-Card' : k[0].toUpperCase() + k.slice(1))).join(' · ');
+        ctaBtn.innerHTML = (active.length === keys.length ? 'Open Modules' : 'Add Modules') + ' <span class="arrow">→</span>';
+    } else if (expired.length) {
+        badge('⚠️ Expired', '239,68,68', '#fca5a5');
+        premTitle.textContent = 'Premium Expired';
+        premSub.textContent   = `Ended on ${fmtD(mods[expired[0]].expiredOn)} · your data is safe — renew to continue`;
         ctaBtn.innerHTML      = 'Renew Now <span class="arrow">→</span>';
+    }
+    // Payment Setup card only when Fee Management is active
+    if (mods.fee && mods.fee.active) {
+        hasFeeSubscription = true;
+        const row = document.getElementById('paymentSetupRow');
+        if (row) row.style.display = 'block';
     }
 }
 
@@ -1052,7 +1057,7 @@ async function loadPaymentSetupStatus() {
             badge.innerHTML='<div class="ps-dot"></div><span>Active</span>';
             btn.textContent='Manage →';
             const m=data.data.paymentMethod;
-            if (m==='bank')     sub.textContent=`Bank a/c ****${data.data.bankAccountLast4||'****'} · ${data.data.ifsc||''} · Parents can pay online`;
+            if (m==='bank')     sub.textContent=`Bank a/c ****${String(data.data.bankAccountLast4||'').slice(-4)} · ${data.data.ifsc||''} · Parents can pay online`;
             else if (m==='upi') sub.textContent=`UPI: ${data.data.upiId} · Parents can pay fees online`;
             else                sub.textContent='Payment setup complete · Parents can pay fees online';
             // Setup complete — hide the warning banner regardless
@@ -1100,21 +1105,22 @@ function openPremiumModal()  { document.getElementById('premium-modal').classLis
 function closePremiumModal() { document.getElementById('premium-modal').classList.remove('show'); document.body.style.overflow=''; }
 document.getElementById('premium-modal').addEventListener('click',function(e){ if(e.target===this) closePremiumModal(); });
 
-async function goToFeature(feature) {
+// One way into every module: open it if active, otherwise the module store with it picked.
+async function openModule(key) {
     closePremiumModal();
-    if (feature==='bundle') { window.location.href='premium-payment.html?plan=bundle'; return; }
-    try {
-        const token=localStorage.getItem('token');
-        const res  =await fetch(`${API_BASE_URL}/subscription/status`,{headers:{Authorization:`Bearer ${token}`}});
-        const data =await res.json();
-        const sub  =data?.data;
-        const ok   =sub&&sub.isActive&&!sub.isExpired&&(sub.plan===feature||sub.plan==='bundle');
-        if (ok)                     window.location.href=feature==='fee'?'fee-management.html':'icard-management.html';
-        else if(sub&&sub.isExpired) window.location.href=`premium-payment.html?plan=${sub.plan}`;
-        else                        window.location.href=`premium-payment.html?plan=${feature}`;
-    } catch(err) { window.location.href=`premium-payment.html?plan=${feature}`; }
+    if (key === 'bundle') {
+        const b = document.getElementById('pm-bundle');
+        window.location.href = 'premium-payment.html?bundle=' + encodeURIComponent((b && b.dataset.bundle) || 'everything');
+        return;
+    }
+    const sub = await fetchSubStatus();
+    const m = sub && sub.modules && sub.modules[key];
+    if (m && m.active) { window.location.href = ML_PAGES[key]; return; }
+    if (sub === undefined) { window.location.href = ML_PAGES[key]; return; }   // couldn't check: the page itself shows the lock if needed
+    if (localStorage.getItem('userType') === 'staff') { alert('This module is not active for your school. Please ask your school admin.'); return; }
+    window.location.href = 'premium-payment.html?modules=' + encodeURIComponent(key);
 }
-
+function goToFeature(feature)     { return openModule(feature); }
 
 // ══════════════════════════════════════════════════════════
 //  DISPLAY HELPERS
@@ -1148,28 +1154,82 @@ function animateValue(element,start,end,duration) {
 function animateStatsCards() { document.querySelectorAll('.stat-card').forEach((c,i)=>setTimeout(()=>{c.style.animation='fadeInUp 0.6s ease-out'},i*100)); }
 
 // ══════════════════════════════════════════════════════════
+//  EDIT SCHOOL DETAILS  (PUT /institution/profile needs the security code; POST /institution/logo)
+// ══════════════════════════════════════════════════════════
+let profileData = null;
+function openProfileEdit() {
+    const d = profileData; if (!d) return;
+    const a = d.address || {}, c = d.contactsFull || {};
+    const set = (id, v) => { document.getElementById(id).value = v || ''; };
+    set('ed-name', d.name); set('ed-location', a.location); set('ed-city', a.city); set('ed-district', a.district); set('ed-state', a.state);
+    set('ed-mobile1', c.mobile1); set('ed-mobile2', c.mobile2); set('ed-email', c.email); set('ed-logo', '');
+    document.getElementById('ed-error').classList.remove('show');
+    document.getElementById('profile-modal').classList.add('show');
+}
+function closeProfileEdit() { document.getElementById('profile-modal').classList.remove('show'); }
+
+/** A phone photo as logo would be several MB: at most 600 px, PNG (so a see-through background stays). */
+function smallLogo(file) {
+    return new Promise((resolve, reject) => {
+        const img = new Image(), url = URL.createObjectURL(file);
+        img.onload = () => {
+            URL.revokeObjectURL(url);
+            const k = Math.min(1, 600 / Math.max(img.width, img.height));
+            const c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+            c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+            c.toBlob(b => b ? resolve(b) : reject(new Error('This picture could not be read')), 'image/png');
+        };
+        img.onerror = () => reject(new Error('This picture could not be read'));
+        img.src = url;
+    });
+}
+
+async function saveProfile() {
+    const v = id => document.getElementById(id).value.trim();
+    const err = document.getElementById('ed-error'), btn = document.getElementById('ed-save');
+    const show = m => { err.textContent = m; err.classList.add('show'); };
+    err.classList.remove('show');
+    const d = profileData, a = d.address || {}, c = d.contactsFull || {};
+    // only what was changed is sent
+    const body = {}, address = {}, contacts = {};
+    if (v('ed-name') !== (d.name || '')) body.name = v('ed-name');
+    [['location', 'ed-location'], ['city', 'ed-city'], ['district', 'ed-district'], ['state', 'ed-state']].forEach(([k, id]) => { if (v(id) !== (a[k] || '')) address[k] = v(id); });
+    [['mobile1', 'ed-mobile1'], ['mobile2', 'ed-mobile2'], ['email', 'ed-email']].forEach(([k, id]) => { if (v(id) !== (c[k] || '')) contacts[k] = v(id); });
+    if (Object.keys(address).length) body.address = address;
+    if (Object.keys(contacts).length) body.contacts = contacts;
+    const file = document.getElementById('ed-logo').files[0];
+    if (!Object.keys(body).length && !file) return closeProfileEdit();
+
+    btn.disabled = true;
+    try {
+        if (Object.keys(body).length) {
+            closeProfileEdit();          // the code window comes on top
+            await withSecurityCode(code => apiPut(API_ENDPOINTS.INSTITUTION_PROFILE, securityCodeBody(body, code), true));
+        }
+        if (file) {
+            const form = new FormData();
+            form.append('logo', await smallLogo(file), 'logo.png');
+            await apiPostFormData(API_BASE_URL + '/institution/logo', form, true);
+        }
+        closeProfileEdit();
+        showSuccess('School details saved');
+        loadDashboardData();
+    } catch (e) {
+        document.getElementById('profile-modal').classList.add('show');
+        show(e.message || 'Could not save');
+    } finally { btn.disabled = false; }
+}
+
+// ══════════════════════════════════════════════════════════
 //  NAVIGATION
 // ══════════════════════════════════════════════════════════
 function goToPart1()          { window.location.href='part1-basic-info.html'; }
 function goToPart2()          { window.location.href='part2-mapping.html'; }
 function goToPart3()          { window.location.href='part3-credentials.html'; }
-function goToPromotion()      { window.location.href='promotion.html'; }
-function goToDataManagement() { window.location.href='data-management.html'; }
 function goToPaymentSetup()   { window.location.href='payment-setup.html'; }
-function goToExpenseManagement() { closePremiumModal(); window.location.href='expense-management.html'; }
-async function goToExamManagement() {
-    closePremiumModal();
-    try {
-        const token = localStorage.getItem('token') || localStorage.getItem('institutionToken');
-        const res  = await fetch(`${API_BASE_URL}/subscription/status`, { headers: { Authorization: `Bearer ${token}` } });
-        const data = await res.json();
-        const sub  = data?.data;
-        const ok   = sub && sub.isActive && !sub.isExpired && sub.features && sub.features.examManagement === true;
-        if (ok) { window.location.href = 'exam-management.html'; }
-        // Paid plan for Exam Management isn't live yet — until it is, just inform.
-        else { alert('Exam Management is a premium feature. It will be available to purchase soon.'); }
-    } catch (err) { alert('Could not verify your subscription. Please try again.'); }
-}
+function goToExpenseManagement() { return openModule('expense'); }
+function goToExamManagement()    { return openModule('exam'); }
 
 // ══════════════════════════════════════════════════════════
 //  UI HELPERS
@@ -1201,7 +1261,8 @@ async function loadReportEmails() {
 }
 function renderReportEmails() {
     const d = reData; if (!d) return;
-    document.getElementById('report-emails-card').style.display = 'block';
+    // (not for a school that has never used Fee Management: the emails are its fee reports)
+    document.getElementById('report-emails-card').style.display = d.feeActive || d.emails.length || d.logCount ? 'block' : 'none';
     const full = d.emails.length >= d.max;
     ['re-add-btn', 're-add-btn2'].forEach(id => {
         const addBtn = document.getElementById(id); if (!addBtn) return;
@@ -1218,7 +1279,7 @@ function renderReportEmails() {
     document.getElementById('re-summary').innerHTML = sum;
     let notes = '';
     if (!d.feeActive) notes += '<div class="re-note warn">Emails are sent only while Fee Management is active. They start again when the plan is active.</div>';
-    if (!d.protectionOn) notes += '<div class="re-note red">Set the security code first (Fee Delete Protection, above). Adding or changing report emails needs it.</div>';
+    if (!d.protectionOn) notes += '<div class="re-note red">Set the security code first (Security code, just beside). Adding or changing report emails needs it.</div>';
     document.getElementById('re-notes').innerHTML = notes;
     document.getElementById('re-list').innerHTML = d.emails.length
         ? d.emails.map(e => '<div class="re-row"><span class="re-mail">' + reEsc(e.email) + '<span class="re-meta">Added ' + reWhen(e.addedAt) + '</span></span>' +
@@ -1307,12 +1368,12 @@ function closeTile(which) {
     if (which === 're' && repAll) { repAll = null; renderReportLogs(); }
 }
 document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { closeTile('sec'); closeTile('re'); }
+    if (e.key === 'Escape') { closeTile('sec'); closeTile('re'); closeProfileEdit(); }
     if ((e.key === 'Enter' || e.key === ' ') && e.target && (e.target.id === 'security-banner' || e.target.id === 'report-emails-card')) { e.preventDefault(); openTile(e.target.id === 'security-banner' ? 'sec' : 're'); }
 });
 function reOpen(mode, id) {
     if (!reData) return;
-    if (!reData.protectionOn) { showError('Set the security code first (Fee Delete Protection card), then add report emails.'); return; }
+    if (!reData.protectionOn) { showError('Set the security code first (Security code card), then add report emails.'); return; }
     reMode = mode; reId = id || null;
     const cur = id ? reData.emails.find(e => e._id === id) : null;
     document.getElementById('re-m-title').textContent = mode === 'add' ? 'Add report email' : mode === 'edit' ? 'Change report email' : 'Remove ' + (cur ? cur.email : 'email') + '?';
@@ -1353,7 +1414,7 @@ async function reSubmit() {
 }
 
 // ══════════════════════════════════════════════════════════
-//  FEE DELETE/EDIT PROTECTION
+//  SECURITY CODE (asked on every page before editing or deleting)
 // ══════════════════════════════════════════════════════════
 let secProtectionEnabled = false;
 let secForgotMode = false;
@@ -1367,20 +1428,20 @@ async function loadDeleteProtectionStatus() {
         const sub      = document.getElementById('sec-status-sub');
         const btn      = document.getElementById('sec-action-btn');
         if (secProtectionEnabled) {
-            headline.textContent = 'Fee Delete Protection is ON';
+            headline.textContent = 'Security code is set';
             const when = res.data.updatedAt ? new Date(res.data.updatedAt).toLocaleDateString('en-IN', { day:'numeric', month:'short', year:'numeric' }) : '';
-            sub.textContent = when ? `Staff need the code to edit or delete a receipt · code last changed ${when}` : 'Staff need the code to edit or delete a receipt';
+            sub.textContent = 'Asked before anything is edited or deleted' + (when ? ` · last changed ${when}` : '');
             btn.textContent = 'Change Code';
         } else {
-            headline.textContent = 'Fee Delete Protection is OFF';
-            sub.textContent = 'Anyone with fee access can edit or delete receipts. Set a code to require it first.';
+            headline.textContent = 'Security code is not set';
+            sub.textContent = 'Anyone who is logged in can edit or delete. Set a code so that it is asked first (needed for a new session).';
             btn.textContent = 'Set Code';
         }
         btn.style.display = 'inline-block';
         renderSecurityBanner(res.data);
     } catch (e) {
         console.error('loadDeleteProtectionStatus:', e);
-        document.getElementById('sec-status-headline').textContent = 'Fee Delete Protection';
+        document.getElementById('sec-status-headline').textContent = 'Security code';
         document.getElementById('sec-status-sub').textContent = 'Could not load status — try refreshing.';
     }
 }
@@ -1395,9 +1456,9 @@ function secFormatDateTime(d) {
 
 // Wording only — the actual codes are never stored or shown anywhere.
 const SEC_ACTION_TEXT = {
-    enabled:      { label: 'Protection turned ON',  change: 'OFF → ON' },
+    enabled:      { label: 'Code turned ON',       change: 'OFF → ON' },
     code_changed: { label: 'Code changed',          change: 'Old code → New code' },
-    disabled:     { label: 'Protection turned OFF', change: 'ON → OFF' },
+    disabled:     { label: 'Code turned OFF',       change: 'ON → OFF' },
 };
 const SEC_METHOD_TEXT = {
     first_setup:    'first-time setup',
@@ -1413,7 +1474,7 @@ function renderSecurityBanner(data) {
 
     if (data.enabled && data.updatedAt) {
         document.getElementById('sec-status-sub').textContent =
-            `Staff need the code to edit or delete a receipt · last changed ${secFormatDateTime(data.updatedAt)}`;
+            `Asked before anything is edited or deleted · last changed ${secFormatDateTime(data.updatedAt)}`;
     }
 
     let rows = Array.isArray(data.history) ? data.history : [];
@@ -1427,7 +1488,7 @@ function renderSecurityBanner(data) {
     } else {
         const visible = secShowAllHistory ? rows : rows.slice(0, 5);
         visible.forEach(h => {
-            const t    = h.legacy ? { label: 'Code set', change: 'Protection ON' } : (SEC_ACTION_TEXT[h.action] || { label: 'Change', change: '' });
+            const t    = h.legacy ? { label: 'Code set', change: 'Code ON' } : (SEC_ACTION_TEXT[h.action] || { label: 'Change', change: '' });
             const note = h.legacy ? 'recorded before change history was added' : (SEC_METHOD_TEXT[h.method] || '');
             html += '<div class="sec-hist-row">' +
                         '<span class="sec-hist-when">' + secFormatDateTime(h.at) + '</span>' +
@@ -1459,7 +1520,7 @@ function openSecurityModal() {
     document.getElementById('sm-current-field').style.display = secProtectionEnabled ? 'block' : 'none';
     document.getElementById('sm-disable-btn').style.display   = secProtectionEnabled ? 'inline-block' : 'none';
     document.getElementById('sm-new-label').textContent = secProtectionEnabled ? 'New Code' : 'Set a Code';
-    document.getElementById('sm-save-btn').textContent  = secProtectionEnabled ? 'Update Code' : 'Turn On Protection';
+    document.getElementById('sm-save-btn').textContent  = secProtectionEnabled ? 'Update Code' : 'Set Code';
     secForgotMode = false;
     applyForgotModeUI();
     document.getElementById('security-modal').classList.add('show');
@@ -1516,7 +1577,7 @@ async function submitSecurityCode() {
         const res = await apiPut(API_ENDPOINTS.FEE_DELETE_PROTECTION, body, true);
         if (!res.success) throw new Error(res.message || 'Could not save code');
         closeSecurityModal();
-        showSuccess(secProtectionEnabled ? 'Code updated.' : 'Delete protection turned on.');
+        showSuccess(secProtectionEnabled ? 'Code updated.' : 'Security code set.');
         loadDeleteProtectionStatus();
     } catch (e) {
         showSecurityModalError(e.message || 'Something went wrong. Please try again.');
@@ -1527,18 +1588,18 @@ async function disableSecurityCode() {
     const currentInput = document.getElementById('sm-current-code').value.trim();
     document.getElementById('sm-error').classList.remove('show');
     if (!currentInput) {
-        return showSecurityModalError(secForgotMode ? 'Enter your login password to turn protection off.' : 'Enter your current code to turn protection off.');
+        return showSecurityModalError(secForgotMode ? 'Enter your login password to turn the code off.' : 'Enter your current code to turn it off.');
     }
-    if (!confirm('Turn off fee delete protection? Staff will be able to edit or delete receipts without a code.')) return;
+    if (!confirm('Turn off the security code? Everybody who is logged in will be able to edit or delete without a code.')) return;
 
     try {
         const body = { action: 'disable' };
         if (secForgotMode) body.loginPassword = currentInput;
         else body.currentCode = currentInput;
         const res = await apiPut(API_ENDPOINTS.FEE_DELETE_PROTECTION, body, true);
-        if (!res.success) throw new Error(res.message || 'Could not turn off protection');
+        if (!res.success) throw new Error(res.message || 'Could not turn off the code');
         closeSecurityModal();
-        showSuccess('Delete protection turned off.');
+        showSuccess('Security code turned off.');
         loadDeleteProtectionStatus();
     } catch (e) {
         showSecurityModalError(e.message || 'Something went wrong. Please try again.');
@@ -1551,7 +1612,7 @@ document.addEventListener('keydown',function(e){
     if((e.ctrlKey||e.metaKey)&&e.key==='3'){e.preventDefault();goToPart3();}
 });
 
-Object.assign(window,{goToPart1,goToPart2,goToPart3,goToPromotion,goToDataManagement,goToPaymentSetup,goToExamManagement,goToExpenseManagement,openPremiumModal,closePremiumModal,goToFeature,logout,openSecurityModal,closeSecurityModal,generateRandomDeleteCode,submitSecurityCode,disableSecurityCode,toggleForgotCode,toggleSecHistory});
+Object.assign(window,{goToPart1,goToPart2,goToPart3,goToPaymentSetup,goToExamManagement,goToExpenseManagement,openModule,openPremiumModal,closePremiumModal,goToFeature,logout,openProfileEdit,closeProfileEdit,saveProfile,openSecurityModal,closeSecurityModal,generateRandomDeleteCode,submitSecurityCode,disableSecurityCode,toggleForgotCode,toggleSecHistory});
 console.log('✅ Dashboard loaded');
 </script>
 </body>

@@ -25,7 +25,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:#f1f5f9;color:var(--t
 .fm-header{background:var(--brand-grad);color:#fff;padding:15px 28px;display:flex;align-items:center;justify-content:space-between;gap:12px;position:sticky;top:0;z-index:200;box-shadow:0 4px 24px rgba(99,102,241,.3)}
 .fm-back-btn{background:rgba(255,255,255,.15);border:1.5px solid rgba(255,255,255,.25);color:#fff;border-radius:999px;padding:6px 15px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;transition:.2s}
 .fm-back-btn:hover{background:rgba(255,255,255,.25)}
-.fm-header h1{font-size:clamp(1rem,2.5vw,1.35rem);font-weight:900;margin:0}
+.fm-header h1{font-size:clamp(1rem,2.5vw,1.35rem);font-weight:900;margin:0;background:none;-webkit-text-fill-color:#fff;color:#fff}
 .fm-header-right{display:flex;align-items:center;gap:10px}
 .fm-header-badge{background:rgba(255,255,255,.18);border:1.5px solid rgba(255,255,255,.3);border-radius:999px;padding:4px 13px;font-size:12px;font-weight:800;letter-spacing:.06em}
 .fm-session-badge{background:rgba(255,255,255,.25);border:1.5px solid rgba(255,255,255,.4);border-radius:999px;padding:4px 13px;font-size:12px;font-weight:900;color:#fff}
@@ -364,8 +364,9 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:#f1f5f9;color:var(--t
 .cr-edit{background:#eef2ff;color:#4338ca}.cr-del{background:#fef2f2;color:#b91c1c}
 @media(max-width:768px){
   .fm-header{padding:11px 13px}.fm-container{padding:12px 11px 120px}
-  .fm-grid-2{grid-template-columns:1fr}.fm-tabs{gap:2px}
-  .fm-tab{padding:8px 5px;font-size:11px}.stu-badges{display:none}
+  .fm-grid-2{grid-template-columns:1fr}.fm-tabs{gap:2px;overflow-x:auto}
+  .fm-tab{flex:0 0 auto;padding:9px 12px;font-size:12px;white-space:nowrap}.stu-badges{display:none}   /* 8 tabs: slide sideways, they were cut off */
+  .fm-header-badge{display:none}.fm-session-badge{white-space:nowrap}
   .mr-actions-col{flex-direction:column}
 }
 
@@ -787,7 +788,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:#f1f5f9;color:var(--t
     </div>
     <div class="fm-card">
       <div class="fm-card-title">All Fee Heads</div>
-      <div class="fm-card-sub">Deleting hides the fee head but keeps all past payment records safe.</div>
+      <div class="fm-card-sub">A fee head that is used in a fee setup cannot be deleted. Past receipts always stay.</div>
       <div class="fh-list" id="fh-list"><div class="fm-empty"><div class="ei">&#9203;</div>Loading...</div></div>
     </div>
   </div>
@@ -977,7 +978,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:#f1f5f9;color:var(--t
       <div class="rpt-filter-bar">
         <div class="rpt-filter-group">
           <label>Session</label>
-          <select id="dues-session" class="fm-select" onchange="duesFiltersChanged()"></select>
+          <select id="dues-session" class="fm-select" onchange="duesSessionChanged()"></select>
         </div>
         <div class="rpt-filter-group">
           <label>Class</label>
@@ -1105,8 +1106,15 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:#f1f5f9;color:var(--t
 
     <!-- History Log Table -->
     <div class="fm-card" style="margin-top: 16px;">
-      <div class="fm-card-title">&#128466; Recently Assigned Extra Dues</div>
-      <div class="fm-card-sub">Manage previously assigned extra fees and fines. (Showing last 100 entries)</div>
+      <div class="fm-card-title">&#128466; Assigned Extra Dues</div>
+      <div class="fm-card-sub">Every extra fee and fine, newest first.</div>
+      <div class="rpt-filter-bar">
+        <div class="rpt-filter-group" style="flex:1;min-width:180px"><label>Search</label><input type="text" id="efh-q" placeholder="Student or title" oninput="efFilterChanged(true)"></div>
+        <div class="rpt-filter-group"><label>Status</label><select id="efh-status" onchange="efFilterChanged()"><option value="">All</option><option value="pending">Pending</option><option value="paid">Paid</option></select></div>
+        <div class="rpt-filter-group"><label>Class</label><select id="efh-class" onchange="efFilterChanged()"><option value="">All classes</option></select></div>
+        <div class="rpt-filter-group"><label>Session</label><select id="efh-session" onchange="efFilterChanged()"></select></div>
+      </div>
+      <div id="efh-totals" style="font-size:13px;font-weight:600;color:var(--text2);margin-bottom:10px"></div>
       <div class="rpt-table-wrap">
         <table class="rpt-table" style="min-width: 700px;">
           <thead>
@@ -1125,6 +1133,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:#f1f5f9;color:var(--t
           </tbody>
         </table>
       </div>
+      <div id="efh-pager" style="display:flex;align-items:center;justify-content:center;gap:14px;margin-top:12px;font-size:12px;font-weight:700;color:var(--text2)"></div>
     </div>
   </div>
 
@@ -1372,9 +1381,9 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:#f1f5f9;color:var(--t
         <label>Payment Mode</label>
         <select id="rpt-mode">
           <option value="all">All Modes</option>
-          <option value="cash">Cash Only</option>
-          <option value="online">Online Only</option>
-          <option value="manual_online">Online (At Desk)</option>
+          <option value="cash">Cash</option>
+          <option value="online">Online in the parent app</option>
+          <option value="manual_online">Online at the desk (UPI / bank)</option>
         </select>
       </div>
  
@@ -2259,6 +2268,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:#f1f5f9;color:var(--t
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.3.0/exceljs.min.js"></script>
 <script src="js/config-v2.js"></script>
+<script src="js/module-lock.js" data-module="fee"></script>
 <script src="js/api.js"></script>
 <script src="js/session-switch.js"></script>
 <script src="js/fee-management.js"></script>

@@ -4,6 +4,9 @@
 //   3. Promote: one click for a class with one next class, or pick each student's class from a list
 //      ("Same class (repeat)" is always there). Promoted students turn green; the rest stay visible.
 //   4. Switch the school to the new session - the owner's security code every time (js/session-switch.js)
+// For every school. One that does not use Fee Management sees nothing about fees (S.info.fees, showFees()):
+// it creates the session, maps the classes, promotes and switches.
+// A school that has just joined can start with the coming session instead (S.info.firstSession).
 (function () {
   'use strict';
 
@@ -136,6 +139,10 @@
     });
   }
 
+  // Is anything about fees shown? (Fee Management in use, or fees of this / the next session already saved)
+  function showFees() { var f = S.info.fees || { inUse: true }; return !!(f.inUse || f.current || f.next); }
+  function switchStep() { return showFees() ? 6 : 5; }
+
   function stepHead(n, title, done) {
     return '<div class="step-head"><div class="step-num' + (done ? ' done' : '') + '">' + (done ? '&#10003;' : n) + '</div><div class="step-title">' + esc(title) + '</div></div>';
   }
@@ -145,7 +152,7 @@
   function renderBanners() {
     var I = S.info, P = I.pair, h = '';
     if (!I.protectionEnabled) {
-      h += '<div class="banner b-warn">&#128274; <b>Set the security code first</b> (Dashboard &rarr; Fee Delete Protection &rarr; Set Code). ' +
+      h += '<div class="banner b-warn">&#128274; <b>Set the security code first</b> (Dashboard &rarr; Security code &rarr; Set Code). ' +
         'Promoting students and switching the session need the owner\'s code.</div>';
     }
     if (P.switched) {
@@ -154,49 +161,92 @@
         (left ? plural(left, 'student') + ' of ' + esc(label(P.from)) + ' ' + (left === 1 ? 'is' : 'are') + ' not promoted yet &mdash; promote them below, or make them inactive in the Students list.'
           : 'Every student of ' + esc(label(P.from)) + ' is promoted.') + '</div>';
     } else if (P.created) {
-      h += '<div class="banner b-ok"><b>' + esc(label(P.to)) + ' is ready.</b> Steps 2 to 5 can be done in any order: where each class goes, promote the students, ' +
-        'new admissions, fees. Then switch the school to ' + esc(P.to) + ' (step 6). ' +
+      h += '<div class="banner b-ok"><b>' + esc(label(P.to)) + ' is ready.</b> Steps 2 to ' + (switchStep() - 1) + ' can be done in any order: where each class goes, promote the students, ' +
+        'new admissions' + (showFees() ? ', fees' : '') + '. Then switch the school to ' + esc(P.to) + ' (step ' + switchStep() + '). ' +
         'Until you switch, everything works in ' + esc(label(I.current)) + ' as today.</div>';
     }
+    // only for a school that has just joined: nothing of this session is recorded yet
+    var first = I.firstSession || {};
+    if (first.can && !P.created) {
+      h += '<div class="banner b-info">&#127793; <b>New in HelloSchool?</b> You are in session ' + esc(label(I.current)) + ' now. ' +
+        'If everything you enter is meant for a session that starts later, begin with that one: ' +
+        first.options.map(function (o) { return '<button type="button" class="btn sec sm" style="margin:6px 6px 0 0" data-first="' + esc(o) + '">Start with ' + esc(label(o)) + '</button>'; }).join('') +
+        '<div class="muted" style="margin-top:6px">Possible only until the first fee, mark or certificate is saved. If you are teaching ' + esc(label(I.current)) + ' now, leave it as it is.</div></div>';
+    }
     $('top-banners').innerHTML = h;
+    Array.prototype.forEach.call($('top-banners').querySelectorAll('[data-first]'), function (b) {
+      b.onclick = function () { startWith(b.getAttribute('data-first'), b); };
+    });
+  }
+  function startWith(session, b) {
+    if (!window.confirm('Start with ' + label(session) + '?\n\nIt becomes your current session today. Classes and students stay as they are' +
+      (showFees() ? '; fees, buses and concessions you have set up move to ' + session : '') + '.')) return;
+    b.disabled = true;
+    withCode(function (code) { return req('POST', API + '/first', body({ session: session }, code)); }).then(function (j) {
+      toast(j.message || 'Done');
+      setTimeout(function () { window.location.reload(); }, 900);
+    }).catch(function (e) { b.disabled = false; toast(e.message, 'error'); });
   }
 
   /* ───────────────────────── 1. create ───────────────────────── */
 
   function renderStep1() {
-    var I = S.info, P = I.pair;
+    var I = S.info, P = I.pair, F = I.fees || {};
     var h;
     if (!P.created) {
       h = stepHead(1, 'Create ' + label(P.to), false) +
-        '<div class="sub">Fee setup, fee types, transport routes and bus prices are copied from ' + esc(label(I.current)) +
-        ' <b>exactly as they are</b>. Nothing goes up by itself &mdash; change any fee yourself in Fee Setup afterwards.</div>' +
-        '<button type="button" class="btn big" id="s1-create">Create ' + esc(P.to) + '</button>';
+        (F.current ? '<div class="sub">Fee setup, fee types, transport routes and bus prices are copied from ' + esc(label(I.current)) +
+            ' <b>exactly as they are</b>. Nothing goes up by itself &mdash; change any fee yourself in Fee Setup afterwards.</div>'
+          : showFees() ? '<div class="banner b-warn">Fees of ' + esc(label(I.current)) + ' are not set up yet, so there is nothing to copy. ' +
+            '<b>Set them up first</b> (Fee Management &rarr; Fee Setup), or create ' + esc(P.to) + ' without fees and add them later.</div>'
+          : '<div class="sub">Nothing changes in ' + esc(label(I.current)) + '. After this you say where each class goes and promote the students; ' +
+            'the school moves to ' + esc(P.to) + ' only when you switch.</div>') +
+        '<button type="button" class="btn big" id="s1-create">Create ' + esc(P.to) + (showFees() && !F.current ? ' without fees' : '') + '</button>';
     } else {
       h = stepHead(1, label(P.to) + ' is created', true) +
-        '<div class="ok-line">&#10003; ' + esc(label(P.to)) + (P.switched ? ' is created and is the current session.' : ' is created: classes, fees and bus prices copied from ' + esc(label(P.from)) + '. Change fees in step 5.') + '</div>' +
+        '<div class="ok-line">&#10003; ' + esc(label(P.to)) + (P.switched ? ' is created and is the current session.'
+          : F.next ? ' is created: classes, fees and bus prices copied from ' + esc(label(P.from)) + '. Change fees in step 5.'
+          : ' is created.') + '</div>' +
         // next year: start the same steps for the session after this one
-        (P.switched ? '<div class="sub" style="margin:14px 0 6px">Next year, when you are ready: create ' + esc(label(I.next)) + ' (fees copied from ' + esc(label(I.current)) + ').</div>' +
+        (P.switched ? '<div class="sub" style="margin:14px 0 6px">Next year, when you are ready: create ' + esc(label(I.next)) + (F.current ? ' (fees copied from ' + esc(label(I.current)) + ')' : '') + '.</div>' +
           '<button type="button" class="btn sec sm" id="s1-next">Create ' + esc(I.next) + '</button>' : '');
     }
     $('step1').innerHTML = h;
-    if ($('s1-create')) $('s1-create').onclick = createNext;
+    if ($('s1-create')) $('s1-create').onclick = function () { create($('s1-create')); };
     if ($('s1-next')) $('s1-next').onclick = function () {
       var left = I.counts.notPromoted;
       if (!window.confirm('Create ' + I.next + ' now?\n\nThis page will then work on ' + I.current + ' → ' + I.next + '.' +
         (left ? ' The ' + left + ' student' + (left === 1 ? '' : 's') + ' of ' + P.from + ' not promoted yet will not be listed here any more.' : ''))) return;
-      var b = $('s1-next');
-      b.disabled = true;
-      req('POST', API + '/create', {}).then(function (j) { toast(j.message || 'Created'); return load(); })
-        .catch(function (e) { b.disabled = false; toast(e.message, 'error'); });
+      create($('s1-next'));
     };
+  }
+  // The server copies the fees when there are any. A school with Fee Management but no fees yet is asked first.
+  function create(b) {
+    var F = S.info.fees || {}, without = showFees() && !F.current;
+    if (without && !window.confirm('Create ' + S.info.next + ' without fees?\n\nFees and bus prices can be added later in Fee Setup, or copied on this page once ' + S.info.current + ' has them.')) return;
+    b.disabled = true;
+    req('POST', API + '/create', without ? { withoutFees: true } : {}).then(function (j) { toast(j.message || 'Created'); return load(); })
+      .catch(function (e) {
+        b.disabled = false;
+        toast(e.message, 'error');
+        if (e.code === 'NO_FEES') load();   // the fees were removed meanwhile: show the right text and button
+      });
   }
 
   /* ───────────────────────── 5. fees ───────────────────────── */
 
   function renderFees() {
-    var I = S.info, P = I.pair, h;
+    var I = S.info, P = I.pair, F = I.fees || {}, h;
+    $('step-fees').style.display = showFees() ? '' : 'none';
+    if (!showFees()) { $('step-fees').innerHTML = ''; return; }
+    var hasFees = P.switched ? F.current : F.next;
     if (!P.created) {
       h = stepHead(5, 'Fees and bus prices', false) + '<div class="sub">Create ' + esc(P.to) + ' first.</div>';
+    } else if (!hasFees) {
+      h = stepHead(5, 'Fees and bus prices for ' + label(P.to), false) +
+        '<div class="banner b-warn"><b>' + esc(P.to) + ' has no fees yet.</b> Until they are set, nobody is charged anything in ' + esc(P.to) + '.</div>' +
+        '<div class="row">' + (!P.switched && F.current ? '<button type="button" class="btn sm" id="s5-copy">Copy fees and bus prices from ' + esc(P.from) + '</button>' : '') +
+        '<button type="button" class="btn sec sm" id="s1-fees">Open Fee Setup for ' + esc(P.to) + '</button></div>';
     } else {
       h = stepHead(5, 'Fees and bus prices for ' + label(P.to), false) +
         '<div class="sub">Right now they are a copy of ' + esc(label(P.from)) + '. Fees are set <b>per class</b>: whatever you set for a class applies to everyone in it in ' + esc(P.to) +
@@ -208,6 +258,13 @@
     $('step-fees').innerHTML = h;
     if ($('s1-fees')) $('s1-fees').onclick = function () { openFeeTab(3); };
     if ($('s1-bus')) $('s1-bus').onclick = function () { openFeeTab(2); };
+    if ($('s5-copy')) $('s5-copy').onclick = function () {
+      var b = $('s5-copy');
+      b.disabled = true;
+      withCode(function (code) { return req('POST', API + '/create', body({ copyAgain: true }, code)); })
+        .then(function (j) { toast(j.message || 'Copied'); return load(); })
+        .catch(function (e) { b.disabled = false; toast(e.message, 'error'); });
+    };
   }
   function openFeeTab(n) {
     try {
@@ -217,13 +274,6 @@
     } catch (e) { /* */ }
     window.location.href = 'fee-management.html';
   }
-  function createNext() {
-    var b = $('s1-create');
-    b.disabled = true;
-    req('POST', API + '/create', {}).then(function (j) { toast(j.message || 'Created'); return load(); })
-      .catch(function (e) { b.disabled = false; toast(e.message, 'error'); });
-  }
-
   /* ───────────────────────── 2. class mapping ───────────────────────── */
 
   function renderStep2() {
@@ -294,8 +344,8 @@
     var T = Sm.totals;
     var left = T.students - T.promoted;
     var h = stepHead(3, 'Promote students to ' + label(P.to), T.students > 0 && left === 0) +
-      '<div class="sub">Promoted students are in <b>both</b> sessions: ' + esc(P.from) + ' keeps their old class (for old dues), ' + esc(P.to) + ' has the new one. ' +
-      'Their bus route and concessions come along. ' + (P.switched ? 'You can still promote students now: their class changes today.' : 'Nothing changes for anyone until you switch (step 6).') + '</div>' +
+      '<div class="sub">Promoted students are in <b>both</b> sessions: ' + esc(P.from) + ' keeps their old class (for ' + (showFees() ? 'old dues and ' : '') + 'old report cards), ' + esc(P.to) + ' has the new one. ' +
+      (showFees() ? 'Their bus route and concessions come along. ' : '') + (P.switched ? 'You can still promote students now: their class changes today.' : 'Nothing changes for anyone until you switch (step ' + switchStep() + ').') + '</div>' +
       '<div class="stats"><div class="stat"><div class="k">Students of ' + esc(P.from) + '</div><div class="big-num">' + T.students + '</div></div>' +
       '<div class="stat good"><div class="k">Promoted</div><div class="big-num">' + T.promoted + '</div></div>' +
       '<div class="stat' + (left ? ' mid' : '') + '"><div class="k">Not promoted</div><div class="big-num">' + left + '</div></div>' +
@@ -464,7 +514,7 @@
     var A = S.admissions, P = S.info.pair;
     var marked = A.marked || [], cand = A.candidates || [];
     return '<div class="sub">A new student who starts only in ' + esc(P.to) + ': go to <a href="part1-basic-info.html#students">Part 1 &rarr; Students &rarr; Add Student</a>, choose their ' + esc(P.to) + ' class and <b>Joins in: ' + esc(label(P.to)) + '</b>. ' +
-        'They pay no ' + esc(P.from) + ' fees, are not shown anywhere in ' + esc(P.from) + ', and appear in the list below by themselves.</div>' +
+        'They ' + (showFees() ? 'pay no ' + esc(P.from) + ' fees, ' : '') + 'are not shown anywhere in ' + esc(P.from) + ', and appear in the list below by themselves.</div>' +
       '<div class="row" style="margin:8px 0 12px"><a class="btn sec sm" href="part1-basic-info.html#students" style="text-decoration:none">+ Add a new admission</a></div>' +
       '<div class="k" style="font-weight:800;margin-bottom:6px">New admissions for ' + esc(label(P.to)) + ' (' + marked.length + ')</div>' +
       (marked.length ? '<div class="tbl-wrap" style="margin-bottom:10px"><table><thead><tr><th>Student</th><th>Class in ' + esc(P.to) + '</th><th></th></tr></thead><tbody>' +
@@ -472,7 +522,7 @@
           return '<tr><td style="font-weight:800">' + esc(s.name) + '<div class="muted">S/O ' + esc(s.fatherName || '-') + '</div></td><td>' + esc(s.className || '-') + ' <span class="tag t-new">' + esc(P.to) + ' only</span></td>' +
             '<td><button type="button" class="linkish" style="color:#dc2626" data-deladm="' + s.studentId + '" data-name="' + esc(s.name) + '">Delete</button></td></tr>';
         }).join('') + '</tbody></table></div>' : '<div class="muted" style="margin-bottom:10px">None yet.</div>') +
-      (cand.length ? '<details class="adm"><summary>Added a new admission as a ' + esc(P.from) + ' student by mistake?</summary><div class="muted" style="margin:6px 0">Students added in the last 4 months who paid nothing for ' + esc(P.from) + ' - tick and move them to ' + esc(P.to) + ':</div>' +
+      (cand.length ? '<details class="adm"><summary>Added a new admission as a ' + esc(P.from) + ' student by mistake?</summary><div class="muted" style="margin:6px 0">Students added in the last 4 months' + (showFees() ? ' who paid nothing for ' + esc(P.from) : '') + ' - tick and move them to ' + esc(P.to) + ':</div>' +
         '<div class="tbl-wrap"><table><tbody>' + cand.map(function (s) {
           return '<tr><td style="width:30px"><input type="checkbox" data-adm="' + s.studentId + '"' + (S.admPick[s.studentId] ? ' checked' : '') + '></td><td style="font-weight:800">' + esc(s.name) +
             '<div class="muted">S/O ' + esc(s.fatherName || '-') + '</div></td><td>' + esc(s.className || '-') + '</td></tr>';
@@ -498,7 +548,7 @@
     Array.prototype.forEach.call(root.querySelectorAll('[data-deladm]'), function (b) {
       b.onclick = function () {
         var sid = b.getAttribute('data-deladm'), name = b.getAttribute('data-name') || 'this student';
-        if (!window.confirm('Delete ' + name + '? The student is removed completely (only possible while no fee has been paid).')) return;
+        if (!window.confirm('Delete ' + name + '? The student is removed completely' + (showFees() ? ' (only possible while no fee has been paid)' : '') + '.')) return;
         var STU = API.replace(/\/sessions$/, '/students');
         withCode(function (code) { return req('DELETE', STU + '/' + sid, body({}, code)); }).then(function (j) {
           toast(j.message || 'Deleted');
@@ -514,20 +564,20 @@
     var I = S.info, P = I.pair;
     var h;
     if (!P.created) {
-      h = stepHead(6, 'Switch the school to ' + label(P.to), false) + '<div class="sub">Create ' + esc(P.to) + ' first.</div>';
+      h = stepHead(switchStep(), 'Switch the school to ' + label(P.to), false) + '<div class="sub">Create ' + esc(P.to) + ' first.</div>';
     } else if (!P.switched) {
-      h = stepHead(6, 'Switch the school to ' + label(P.to), false) +
+      h = stepHead(switchStep(), 'Switch the school to ' + label(P.to), false) +
         '<div class="sub">When you switch, ' + esc(label(P.to)) + ' becomes the current session for the whole school (website and parent app):</div>' +
         '<ul class="sub" style="margin-left:18px">' +
         '<li>promoted students move to their new class everywhere;</li>' +
         '<li>students not promoted stay in ' + esc(P.from) + ' (' + I.counts.notPromoted + ' now) &mdash; promote them later, or make them inactive;</li>' +
-        '<li>unpaid ' + esc(P.from) + ' fees show as old dues and can still be collected (parents can be told in the app).</li></ul>' +
+        (showFees() ? '<li>unpaid ' + esc(P.from) + ' fees show as old dues and can still be collected (parents can be told in the app).</li>' : '') + '</ul>' +
         '<div class="sub">The owner\'s security code is asked every time. You can switch back if needed.</div>' +
         '<button type="button" class="btn big" id="s4-go"' + (I.protectionEnabled ? '' : ' disabled') + '>Switch to ' + esc(P.to) + '</button>' +
         (I.protectionEnabled ? '' : ' <span class="muted">Set the security code first (Dashboard).</span>');
     } else {
       var ls = I.lastSwitch;
-      h = stepHead(6, label(P.to) + ' is the current session', true) +
+      h = stepHead(switchStep(), label(P.to) + ' is the current session', true) +
         '<div class="ok-line">&#10003; Switched to ' + esc(P.to) + (ls && ls.to === P.to ? ' on ' + esc(day(ls.at)) + (ls.by ? ' by ' + esc(ls.by) : '') : '') + '.</div>' +
         '<div class="sub" style="margin:8px 0 10px">Switched by mistake? Going back changes every student back to their ' + esc(P.from) + ' class. Nothing is deleted.</div>' +
         '<button type="button" class="btn sec" id="s4-back"' + (I.protectionEnabled ? '' : ' disabled') + '>Switch back to ' + esc(P.from) + '</button>';

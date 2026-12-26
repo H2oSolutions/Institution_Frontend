@@ -43,7 +43,7 @@ function getDeleteProtectionCode() {
       overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(17,24,39,.55);display:flex;align-items:center;justify-content:center;padding:20px;';
       overlay.innerHTML =
         '<div style="background:#fff;border-radius:16px;max-width:360px;width:100%;padding:28px;box-shadow:0 20px 60px rgba(0,0,0,.3);font-family:Inter,sans-serif;">' +
-          '<div style="font-weight:800;font-size:1.1rem;color:#1f2937;margin-bottom:6px;">\ud83d\udd12 Delete Protection</div>' +
+          '<div style="font-weight:800;font-size:1.1rem;color:#1f2937;margin-bottom:6px;">\ud83d\udd12 Security code</div>' +
           '<div style="font-size:.85rem;color:#6b7280;margin-bottom:16px;">Enter the code to edit or delete this fee receipt.</div>' +
           '<input type="text" id="dpc-input" autocomplete="off" style="width:100%;box-sizing:border-box;padding:10px 14px;border:2px solid #e5e7eb;border-radius:10px;font-size:1rem;letter-spacing:.1em;margin-bottom:16px;">' +
           '<div style="display:flex;gap:10px;">' +
@@ -150,7 +150,8 @@ var routeBusCache     = {};
 var routeStuCache     = {};
 var fbs               = {};
 var startMonth        = 3;
-var transportFbs      = {};
+var transportFbs      = {};   // Tab 3: the session chosen there
+var routeMonths       = {};   // Tab 2: months a route is charged, in the session this page shows
 var feeStatusData     = [];
 var filteredStatus    = [];
 var expandedStudentId = null;
@@ -316,7 +317,7 @@ function renderSessionBanner() {
   } else if (pos === 'next') {
     html += '<div class="ses-banner ses-next"><b>&#128197; You are looking at ' + escH(sessionLabelOf(currentSession)) + ' &mdash; the next session (the school is still in ' + escH(I.current) + ').</b> ' +
       'Only promoted students and new admissions are listed; money taken now is in advance for ' + escH(currentSession) + '.' +
-      ' <button type="button" onclick="switchViewSession(\'' + I.current + '\')">Back to ' + escH(sessionLabelOf(I.current)) + '</button> <a href="sessions.html">Sessions page</a></div>';
+      ' <button type="button" onclick="switchViewSession(\'' + I.current + '\')">Back to ' + escH(sessionLabelOf(I.current)) + '</button> <a href="sessions.html">New Session page</a></div>';
   }
   el.innerHTML = html;
 }
@@ -431,28 +432,38 @@ function loadClasses() {
     .catch(function() { toast('Failed to load classes', 'error'); });
 }
 
+// place of a class in the school's class list (the server sends it in order: Nursery, 1-A, 2-A, 10-B)
+function classPlace(id) { var i = classes.findIndex(function(c) { return String(c._id) === String(id); }); return i < 0 ? 9999 : i; }
+
 function loadTransportRoutes() {
   return apiGet(API_TRANSPORT_ROUTES, true)
     .then(function(r) {
       transportRoutes = r.data || [];
       renderRoutesList();
-      // Silently load saved months for all routes
-      if (currentSession) {
-        apiGet(API_FEE_STRUCTURE + '?session=' + encodeURIComponent(currentSession), true)
-          .then(function(res) {
-            if (!res.data) { initTransportBuilderState(); return; }
-            if (res.data.startMonth !== undefined) startMonth = res.data.startMonth;
-            initTransportBuilderState();
-            (res.data.transportEntries || []).forEach(function(te) {
-              var rid = String((te.routeId && te.routeId._id) ? te.routeId._id : te.routeId);
-              if (rid) transportFbs[rid] = { dueMonths: Array.from(te.dueMonths || []) };
-            });
-          }).catch(function() { initTransportBuilderState(); });
-      } else {
-        initTransportBuilderState();
-      }
+      initTransportBuilderState();
+      loadRouteMonths();
     })
     .catch(function(e) { document.getElementById('routes-list').innerHTML = '<div class="fm-card"><div class="fm-empty">!' + escH(e.message) + '</div></div>'; });
+}
+
+// Months each route is charged in this session. (They used to share one list with Tab 3: after looking at
+// another session there, "Save Fee Months" wrote that session's months into this one.)
+function loadRouteMonths() {
+  if (!currentSession) return Promise.resolve();
+  return apiGet(API_FEE_STRUCTURE + '?session=' + encodeURIComponent(currentSession), true)
+    .then(function(res) {
+      routeMonths = {};
+      if (!res.data) return;
+      if (res.data.startMonth !== undefined) startMonth = res.data.startMonth;
+      (res.data.transportEntries || []).forEach(function(te) {
+        var rid = String((te.routeId && te.routeId._id) ? te.routeId._id : te.routeId);
+        if (rid) routeMonths[rid] = Array.from(te.dueMonths || []);
+      });
+    }).catch(function() {});
+}
+function routeMonthsOf(rid) {
+  if (!routeMonths[rid]) routeMonths[rid] = getSessionMonths().slice();
+  return routeMonths[rid];
 }
 
 function loadAllStudents() {
@@ -497,12 +508,7 @@ function switchTab(n) {
   });
   
   if (n === 3) initFeeSetupTab();
-  if (n === 2) {
-    loadFleetOverview();
-    loadBusDirectory();
-    loadClassTransportSummary();
-    setTimeout(filterTab2Transport, 400);
-  }
+  if (n === 2) refreshTransport();
   if (n === 4) {
     populateClassDropdowns();
     if (feeStatusDirty && feeStatusData.length > 0) {
@@ -653,12 +659,7 @@ function filterTab2Transport() {
   document.querySelectorAll('#routes-list .route-card').forEach(function(card) {
     var rid = card.id.replace('rc-', '');
     var headerText = ((card.querySelector('.route-header') || card).textContent || '').toLowerCase();
-    var cachedStus = (routeStuCache[rid] || []).map(function(a) {
-      return ((a.student && a.student.name) || '') + ' ' + (a.busNumber || '');
-    }).join(' ').toLowerCase();
-    var cachedBuses = (routeBusCache[rid] || []).map(function(b) {
-      return (b.busNumber || '') + ' ' + (b.driverName || '');
-    }).join(' ').toLowerCase();
+    var onRoute = routeSearchText[rid] || '';
 
     var chips = card.querySelectorAll('.stu-chip-sm');
     var anyChipMatch = false;
@@ -668,7 +669,7 @@ function filterTab2Transport() {
       if (hit) anyChipMatch = true;
     });
 
-    var visible = !q || headerText.indexOf(q) > -1 || cachedStus.indexOf(q) > -1 || cachedBuses.indexOf(q) > -1 || anyChipMatch;
+    var visible = !q || headerText.indexOf(q) > -1 || onRoute.indexOf(q) > -1 || anyChipMatch;
     card.style.display = visible ? '' : 'none';
     if (visible && q) routeMatches++;
   });
@@ -797,7 +798,7 @@ function renderRoutesList() {
   }).join('');
 
   // ONE batch call for all badge counts instead of N×2 calls
-  apiGet(API_TRANSPORT_STATS, true)
+  apiGet(API_TRANSPORT_STATS + '?session=' + encodeURIComponent(currentSession || ''), true)
     .then(function(r) {
       var stats = r.data || {};
       transportRoutes.forEach(function(rt) {
@@ -818,6 +819,33 @@ function renderRoutesList() {
     });
 }
 
+/* Fleet overview, bus directory and "students by class" show the same list, so they share ONE request
+   (each asked for it separately, and the class list made one more request per route). */
+var _roster = null;
+var routeSearchText = {};   // routeId → names of its students and buses, for the search box
+function loadRoster() {
+  if (_roster && _roster.session === currentSession) return _roster.promise;
+  var mine = { session: currentSession };
+  mine.promise = apiGet(API_TRANSPORT_ROSTER + '?session=' + encodeURIComponent(currentSession), true).then(function(r) {
+    routeSearchText = {};
+    (r.data || []).forEach(function(rt) {
+      var t = (rt.unassigned || []).map(function(s) { return s.name; });
+      (rt.buses || []).forEach(function(b) { t.push(b.busNumber, b.driverName); b.students.forEach(function(s) { t.push(s.name); }); });
+      routeSearchText[String(rt._id)] = t.filter(Boolean).join(' ').toLowerCase();
+    });
+    return r;
+  });
+  mine.promise.catch(function() { if (_roster === mine) _roster = null; });
+  _roster = mine;
+  return mine.promise;
+}
+function refreshTransport() {
+  _roster = null;
+  loadFleetOverview();
+  loadBusDirectory();
+  Promise.resolve(loadClassTransportSummary()).then(filterTab2Transport);
+}
+
 // ── FLEET OVERVIEW ──────────────────────────────────────────────
 function loadFleetOverview() {
   FLEET_REG = {};
@@ -825,10 +853,9 @@ function loadFleetOverview() {
   if (!el) return;
   el.innerHTML = '<div class="fm-empty" style="padding:18px 0"><div class="ei">⏳</div>Loading fleet...</div>';
  
-  var session = currentSession;
-  if (!session) return;
+  if (!currentSession) return;
  
-  apiGet(API_TRANSPORT_ROSTER + '?session=' + encodeURIComponent(session), true)
+  loadRoster()
     .then(function(r) {
       var routes = r.data || [];
       if (!routes.length) {
@@ -1072,7 +1099,7 @@ function printBusRoster() {
     '.pabtn button{border-radius:9px;padding:10px 24px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;border:none}' +
     '</style></head><body><div class="wrap">' +
     '<div class="hdr">' +
-      '<div class="hdr-title">&#127979; Hello School — Bus Roster</div>' +
+      '<div class="hdr-title">&#127979; ' + escH(schoolTitle()) + ' — Bus Roster</div>' +
       '<div class="hdr-sub">' + (isUnassigned ? 'Unassigned Students — ' : 'Bus: ') + escH(isUnassigned ? route.name : (bus.busNumber || 'No Bus No.')) + '</div>' +
       '<div class="hdr-date">Printed: ' + dateStr + ' &nbsp;·&nbsp; Session: ' + escH(currentSession || '') + '</div>' +
     '</div>' +
@@ -1113,7 +1140,7 @@ function loadRouteStats(rid) {
   // It fetches full bus + assignment arrays for that one route only.
   return Promise.all([
     apiGet(API_TRANSPORT_BUSES + '?routeId=' + rid, true),
-    apiGet(API_TRANSPORT_ASSIGN + '?routeId=' + rid, true)
+    apiGet(API_TRANSPORT_ASSIGN + '?routeId=' + rid + '&session=' + encodeURIComponent(currentSession || ''), true)
   ]).then(function(results) {
     routeBusCache[rid] = results[0].data || [];
     routeStuCache[rid] = results[1].data || [];
@@ -1121,7 +1148,7 @@ function loadRouteStats(rid) {
     var sc = document.getElementById('rsc-' + rid);
     if (bc) bc.textContent = routeBusCache[rid].length + ' bus' + (routeBusCache[rid].length !== 1 ? 'es' : '');
     if (sc) sc.textContent = routeStuCache[rid].length + ' student' + (routeStuCache[rid].length !== 1 ? 's' : '');
-  }).catch(function(e) { console.error('loadRouteStats:', e); });
+  });
 }
 
 function toggleRoute(rid) {
@@ -1132,6 +1159,8 @@ function toggleRoute(rid) {
     body.innerHTML = '<div class="fm-empty" style="padding:14px 0">Loading...</div>';
     loadRouteStats(rid).then(function() {
       renderRouteBody(rid);
+    }).catch(function(e) {      // never show a route that did not load as one without buses and students
+      body.innerHTML = '<div class="fm-empty" style="padding:14px 0;color:var(--red)">Could not be loaded (' + escH(e.message) + '). Close the route and open it again.</div>';
     });
   }
 }
@@ -1157,16 +1186,15 @@ function renderRouteBody(rid) {
   }
   html += '<button class="add-bus-btn" onclick="openBusModal(\'' + rid + '\',null)">+ Add Bus</button>';
   // ── Fee months for this route ──
-  if (!transportFbs[rid]) transportFbs[rid] = { dueMonths: getSessionMonths().slice() };
-  var tfbR   = transportFbs[rid];
   var mthsR  = getSessionMonths();
-  var allSelR = tfbR.dueMonths.length === 12;
+  var monR   = routeMonthsOf(rid);
+  var allSelR = monR.length === 12;
   html += '<div class="sec-title" style="margin-top:16px">Fee Charged Months</div>';
   html += '<div style="font-size:11px;color:var(--text3);font-weight:600;margin-bottom:7px">Deselect months when transport fee is NOT charged (e.g. summer vacation)</div>';
   html += '<div class="month-grid" id="rb-tfbmon-' + rid + '">' +
     '<div class="m-chip all-m ' + (allSelR ? 'selected' : '') + '" onclick="rbTFbToggleAllMon(\'' + rid + '\')">All</div>' +
     mthsR.map(function(m) {
-      return '<div class="m-chip ' + (tfbR.dueMonths.indexOf(m) > -1 ? 'selected' : '') +
+      return '<div class="m-chip ' + (monR.indexOf(m) > -1 ? 'selected' : '') +
         '" onclick="rbTFbToggleMon(\'' + rid + '\',' + m + ')">' + SHORT_MONTHS[m] + '</div>';
     }).join('') + '</div>';
   html += '<button class="btn-primary" style="font-size:11px;padding:6px 14px;margin-top:9px;margin-bottom:4px" ' +
@@ -1229,15 +1257,7 @@ function saveChangeBus() {
   var btn = document.getElementById('cbm2-save-btn');
   setLoading(btn, true);
 
-  // Re-send full list with this student's bus updated
-  var allStudentsPayload = (routeStuCache[rid] || []).map(function(a) {
-    var s  = String(a.studentId || (a.student && a.student._id));
-    var b  = a.busId ? String(a.busId._id || a.busId) : null;
-    if (s === sid) b = newBusId; // update this one
-    return { studentId: s, busId: b };
-  });
-
-  apiPost(API_TRANSPORT_ASSIGN, { routeId: rid, students: allStudentsPayload, session: session }, true)
+  apiPost(API_TRANSPORT_ASSIGN, { studentId: sid, routeId: rid, busId: newBusId, session: session }, true)
     .then(function() {
       toast('Bus updated');
       closeModal('change-bus-modal');
@@ -1247,7 +1267,7 @@ function saveChangeBus() {
     .then(function() {
       var card = document.getElementById('rc-' + rid);
       if (card && card.classList.contains('expanded')) renderRouteBody(rid);
-      loadFleetOverview();
+      refreshTransport();
     })
     .catch(function(e) { toast(e.message, 'error'); })
     .finally(function() { setLoading(btn, false); btn.innerHTML = 'Save'; });
@@ -1337,7 +1357,7 @@ function saveBus() {
   var btn = document.getElementById('bm-save-btn');
   setLoading(btn, true);
   var p = bid
-    ? apiPut(API_TRANSPORT_BUSES + '/' + bid, {busNumber: busNumber, capacity: capacity, driverName: driverName, driverContact: driverContact}, true)
+    ? withCode(function(code) { return apiPut(API_TRANSPORT_BUSES + '/' + bid, withCodeBody({busNumber: busNumber, capacity: capacity, driverName: driverName, driverContact: driverContact}, code), true); })
     : apiPost(API_TRANSPORT_BUSES, {routeId: rid, busNumber: busNumber, capacity: capacity, driverName: driverName, driverContact: driverContact}, true);
   p.then(function() {
     toast(bid ? 'Bus updated' : 'Bus added');
@@ -1346,19 +1366,21 @@ function saveBus() {
   }).then(function() {
     var card = document.getElementById('rc-' + rid);
     if (card && card.classList.contains('expanded')) renderRouteBody(rid);
+    refreshTransport();
   }).catch(function(e) { toast(e.message, 'error'); })
     .finally(function() { setLoading(btn, false); btn.innerHTML = 'Save Bus'; });
 }
 
 function deleteBus(bid, rid) {
   if (!confirm('Delete this bus?')) return;
-  apiDelete(API_TRANSPORT_BUSES + '/' + bid, true)
+  withCode(function(code) { return apiDelete(API_TRANSPORT_BUSES + '/' + bid, true, codeHeader(code)); })
     .then(function() {
       toast('Bus deleted');
       return loadRouteStats(rid);
     }).then(function() {
       var card = document.getElementById('rc-' + rid);
       if (card && card.classList.contains('expanded')) renderRouteBody(rid);
+      refreshTransport();
     }).catch(function(e) { toast(e.message, 'error'); });
 }
 
@@ -1399,7 +1421,7 @@ function openAssignModal(rid) {
 
     filterAssignStudents();
     openModal('assign-modal');
-  });
+  }).catch(function(e) { toast(e.message, 'error'); });
 }
 
 // Called when global bus selector changes — applies to ALL checked students
@@ -1525,18 +1547,18 @@ function saveAssignments() {
   var btn = document.getElementById('am-save-btn');
   setLoading(btn, true);
 
-  // Merge with existing assignments so server doesn't remove them
-  var existing = (routeStuCache[rid] || []).map(function(a) {
-    var sid = String(a.studentId || (a.student && a.student._id) || '');
-    var bid = a.busId ? String(a.busId._id || a.busId) : null;
-    return { studentId: sid, busId: bid };
-}).filter(function(x) {
-    return x.studentId && x.studentId !== 'undefined' && x.studentId !== 'null';
-});
-
-  var allStudentsPayload = existing.concat(students);
-
-  apiPost(API_TRANSPORT_ASSIGN, { routeId: rid, students: allStudentsPayload, session: session }, true)
+  // The server takes the whole list of the route. It is read again right before saving, so a student
+  // somebody else has just added is not taken off.
+  apiGet(API_TRANSPORT_ASSIGN + '?routeId=' + rid + '&session=' + encodeURIComponent(session), true)
+    .then(function(r) {
+      var picked = {};
+      students.forEach(function(x) { picked[x.studentId] = true; });
+      var list = (r.data || []).map(function(a) {
+        return { studentId: String(a.studentId && a.studentId._id ? a.studentId._id : a.studentId || (a.student && a.student._id) || ''),
+                 busId: a.busId ? String(a.busId._id || a.busId) : null };
+      }).filter(function(x) { return /^[0-9a-f]{24}$/i.test(x.studentId) && !picked[x.studentId]; }).concat(students);
+      return withCode(function(code) { return apiPost(API_TRANSPORT_ASSIGN, withCodeBody({ routeId: rid, students: list, session: session }, code), true); });
+    })
     .then(function() {
       toast(students.length + ' student(s) assigned');
       closeModal('assign-modal');
@@ -1548,7 +1570,7 @@ function saveAssignments() {
     .then(function() {
       var card = document.getElementById('rc-' + rid);
       if (card && card.classList.contains('expanded')) renderRouteBody(rid);
-      loadFleetOverview();
+      refreshTransport();
     })
     .catch(function(e) { toast(e.message, 'error'); })
     .finally(function() { setLoading(btn, false); btn.innerHTML = 'Save'; });
@@ -1556,14 +1578,15 @@ function saveAssignments() {
 
 function removeAssignment(aid, rid) {
   if (!confirm('Remove from route?')) return;
-  apiDelete(API_TRANSPORT_ASSIGN + '/' + aid, true)
+  withCode(function(code) { return apiDelete(API_TRANSPORT_ASSIGN + '/' + aid, true, codeHeader(code)); })
     .then(function() {
       toast('Removed');
       routeStuCache[rid] = null;
       return loadRouteStats(rid);
     }).then(function() { 
       renderRouteBody(rid); 
-      loadFleetOverview(); // ADD THIS LINE
+      feeStatusDirty = true;
+      refreshTransport();
     })
     .catch(function(e) { toast(e.message, 'error'); });
 }
@@ -1645,16 +1668,25 @@ function copyFeesToNext() {
 window.copyFeesToNext = copyFeesToNext;
 
 
+function chosenStartMonth() {
+  var n = parseInt(document.getElementById('fs-start-month').value, 10);
+  return n >= 0 && n <= 11 ? n : 3;      // January is 0
+}
 function onStartMonthChange() {
-  startMonth = parseInt(document.getElementById('fs-start-month').value) || 3;
+  startMonth = chosenStartMonth();
   feeHeads.forEach(function(fh) { if (fbs[fh._id] && fbs[fh._id].enabled) renderFBMonths(fh._id); });
   renderTransportFeeBuilder();
   buildPreview();
 }
 
+var fsReq = 0, fsLoadedFor = null;      // which session's saved fees are on the screen (null: not loaded, nothing may be saved over them)
 function loadExistingStructure(session) {
+  var my = ++fsReq;
+  fsLoadedFor = null;
   return apiGet(API_FEE_STRUCTURE + '?session=' + encodeURIComponent(session), true)
     .then(function(res) {
+      if (my !== fsReq) return;           // another session was picked in the meantime
+      fsLoadedFor = session;
       renderFeeSetupSessionNote(session, !!res.data);
       if (!res.data) return;
       var s = res.data;
@@ -1689,7 +1721,12 @@ function loadExistingStructure(session) {
       renderFeeBuilder();
       buildPreview();
      // toast('Structure loaded');
-    }).catch(function(e) { console.error('loadExistingStructure:', e); });
+    }).catch(function(e) {
+      if (my !== fsReq) return;
+      var box = document.getElementById('fs-session-note');
+      if (box) box.innerHTML = '<div class="copy-box cb-past">&#9888;&#65039; The saved fees of ' + escH(sessionLabelOf(session)) + ' could not be loaded (' + escH(e.message) + '). ' +
+        'What you see below is not your saved setup. <div class="cb-row"><button type="button" class="btn-primary" onclick="onSessionChange()">Try again</button></div></div>';
+    });
 }
 
 function updateTransportNote() {
@@ -1814,91 +1851,70 @@ function tFbAmount(rid, v) {
 window.tFbAmount = tFbAmount;
 
 function rbTFbToggleMon(rid, m) {
-  if (!transportFbs[rid]) transportFbs[rid] = { dueMonths: [] };
-  var idx = transportFbs[rid].dueMonths.indexOf(m);
-  if (idx > -1) transportFbs[rid].dueMonths.splice(idx, 1);
-  else          transportFbs[rid].dueMonths.push(m);
+  var list = routeMonthsOf(rid), idx = list.indexOf(m);
+  if (idx > -1) list.splice(idx, 1); else list.push(m);
   rbRefreshMonthChips(rid);
 }
 
 function rbTFbToggleAllMon(rid) {
-  if (!transportFbs[rid]) transportFbs[rid] = { dueMonths: [] };
-  transportFbs[rid].dueMonths = transportFbs[rid].dueMonths.length === 12
-    ? []
-    : getSessionMonths().slice();
+  routeMonths[rid] = routeMonthsOf(rid).length === 12 ? [] : getSessionMonths().slice();
   rbRefreshMonthChips(rid);
 }
 
 function rbRefreshMonthChips(rid) {
   var el = document.getElementById('rb-tfbmon-' + rid);
   if (!el) return;
-  var tfb    = transportFbs[rid] || { dueMonths: [] };
-  var months = getSessionMonths();
-  var allSel = tfb.dueMonths.length === 12;
+  var list = routeMonthsOf(rid), months = getSessionMonths();
   el.innerHTML =
-    '<div class="m-chip all-m ' + (allSel ? 'selected' : '') + '" onclick="rbTFbToggleAllMon(\'' + rid + '\')">All</div>' +
+    '<div class="m-chip all-m ' + (list.length === 12 ? 'selected' : '') + '" onclick="rbTFbToggleAllMon(\'' + rid + '\')">All</div>' +
     months.map(function(m) {
-      return '<div class="m-chip ' + (tfb.dueMonths.indexOf(m) > -1 ? 'selected' : '') +
+      return '<div class="m-chip ' + (list.indexOf(m) > -1 ? 'selected' : '') +
         '" onclick="rbTFbToggleMon(\'' + rid + '\',' + m + ')">' + SHORT_MONTHS[m] + '</div>';
     }).join('');
-  // Also sync Tab 3 builder if visible
-  updateTransportFBSummary(rid);
 }
 
+// Saves the months of ONE route. Everything else of the fee setup is sent back exactly as the server has it.
 function saveRouteMonths(rid) {
   var session = currentSession;
   if (!session) { toast('Session not loaded', 'error'); return; }
+  var months = routeMonthsOf(rid).slice();
+  if (!months.length) { toast('Choose at least one month. (For a free route set its price to 0.)', 'error'); return; }
+  var route = transportRoutes.find(function(x) { return String(x._id) === String(rid); });
+  if (!route || Number(route.amount) < 1) { toast('This route is free (Rs.0), so no months are charged', 'error'); return; }
 
   var btn = document.querySelector('[onclick="saveRouteMonths(\'' + rid + '\')"]');
   if (btn) { btn.disabled = true; btn.innerHTML = '...'; }
+  function idOf(x) { return String((x && x._id) ? x._id : x); }
 
-  // Fetch existing structure first so we don't overwrite regular fee entries
   apiGet(API_FEE_STRUCTURE + '?session=' + encodeURIComponent(session), true)
     .then(function(res) {
-      var existing    = res.data || {};
-      var sm          = existing.startMonth != null ? existing.startMonth : startMonth;
-
-      // Normalise existing regular entries
+      var existing = res.data || {};
       var entries = (existing.entries || []).map(function(e) {
-        return {
-          feeHeadId: (e.feeHeadId && e.feeHeadId._id) ? String(e.feeHeadId._id) : String(e.feeHeadId),
-          amount:    e.amount,
-          classIds:  (e.classIds || []).map(function(c) { return String(c._id || c); }),
-          dueMonths: e.dueMonths
-        };
+        return { feeHeadId: idOf(e.feeHeadId), amount: e.amount, classIds: (e.classIds || []).map(idOf), dueMonths: e.dueMonths };
       });
-
-      // Build transport entries using current transportFbs state (another session keeps its own prices)
-      var kept = {};
-      (existing.transportEntries || []).forEach(function(te) {
-        kept[String((te.routeId && te.routeId._id) ? te.routeId._id : te.routeId)] = te.amount;
-      });
+      var saved = {};
+      (existing.transportEntries || []).forEach(function(te) { saved[idOf(te.routeId)] = te; });
+      var now = sessionPosition(session) === 'current';
       var transportEntries = transportRoutes.map(function(rt) {
-        var tfb = transportFbs[rt._id] || {};
+        var te = saved[String(rt._id)] || {};
         return {
           routeId:   rt._id,
-          amount:    sessionPosition(session) === 'current' ? rt.amount : (Number(kept[String(rt._id)]) > 0 ? Number(kept[String(rt._id)]) : rt.amount),
-          dueMonths: (tfb.dueMonths && tfb.dueMonths.length) ? tfb.dueMonths : getSessionMonths()
+          // this session: the route's price (Tab 2); another session keeps its own prices
+          amount:    now ? rt.amount : (Number(te.amount) > 0 ? Number(te.amount) : rt.amount),
+          dueMonths: String(rt._id) === String(rid) ? months : (te.dueMonths && te.dueMonths.length ? te.dueMonths : getSessionMonths())
         };
       }).filter(function(te) { return Number(te.amount) >= 1; });
 
       return withCode(function(code) {
         return apiPost(API_FEE_STRUCTURE, withCodeBody({
-          session:          session,
-          startMonth:       sm,
-          entries:          entries,
-          transportEntries: transportEntries
+          session: session, startMonth: existing.startMonth != null ? existing.startMonth : startMonth,
+          entries: entries, transportEntries: transportEntries
         }, code), true);
       });
     })
-    .then(function() {
-      toast('Fee months saved');
-      if (btn) { btn.disabled = false; btn.innerHTML = '&#128190; Save Fee Months'; }
-    })
-    .catch(function(e) {
-      toast(e.message, 'error');
-      if (btn) { btn.disabled = false; btn.innerHTML = '&#128190; Save Fee Months'; }
-    });
+    .then(function() { toast('Fee months saved'); feeStatusDirty = true; })
+    .catch(function(e) { toast(e.message, 'error'); return loadRouteMonths().then(function() { rbRefreshMonthChips(rid); }); })
+    .finally(function() { if (btn) { btn.disabled = false; btn.innerHTML = '&#128190; Save Fee Months'; } });
 }
 
 function renderFeeBuilder() {
@@ -2201,7 +2217,7 @@ function openEditEntryModal(cid, clsName) {
     return fbs[fh._id] && fbs[fh._id].enabled && (fbs[fh._id].classIds || []).indexOf(String(cid)) > -1;
   });
   if (!activeFHs.length) { toast('No fee heads for this class', 'error'); return; }
-  document.getElementById('eem-sub').textContent = 'Editing fees for: ' + clsName;
+  document.getElementById('eem-sub').textContent = 'Fees of ' + clsName + '. A fee head has one amount for all its classes, so a change here counts for each of them.';
   var clsEl = document.getElementById('eem-classes');
   var monEl = document.getElementById('eem-months');
   var months = getSessionMonths();
@@ -2214,7 +2230,8 @@ function openEditEntryModal(cid, clsName) {
   dynArea.innerHTML = activeFHs.map(function(fh) {
     var s = fbs[fh._id];
     return '<div style="background:var(--surface2);border:1.5px solid var(--border);border-radius:10px;padding:14px;margin-bottom:10px">' +
-      '<div style="display:flex;align-items:center;gap:7px;margin-bottom:10px"><span class="color-dot ' + fh.color + '"></span><span style="font-size:13px;font-weight:800">' + escH(fh.name) + '</span></div>' +
+      '<div style="display:flex;align-items:center;gap:7px;margin-bottom:10px"><span class="color-dot ' + fh.color + '"></span><span style="font-size:13px;font-weight:800">' + escH(fh.name) + '</span>' +
+      '<span style="margin-left:auto;font-size:11px;font-weight:700;color:var(--text3)">' + (s.classIds.length > 1 ? 'for ' + s.classIds.length + ' classes' : 'only this class') + '</span></div>' +
       '<div class="fm-form-group" style="margin-bottom:10px"><label class="fm-label">Amount per month</label>' +
       '<input type="number" id="eem-amt-' + fh._id + '" class="fm-input" value="' + (s.amount || '') + '" min="1"' +
       ' oninput="onEemAmtInput(\'' + fh._id + '\',this.value)"></div>' +
@@ -2272,18 +2289,16 @@ function openClassBreakdown(cid, clsName, session) {
       })})
     : apiGet(API_ENDPOINTS.STUDENTS + '?classId=' + cid + '&limit=500', true);
 
-  var rNF = transportRoutes.filter(function(rt) { return !routeStuCache[rt._id]; });
-  var fetchPromise = rNF.length ? Promise.all(rNF.map(function(rt) { return loadRouteStats(rt._id); })) : Promise.resolve();
-
-  fetchPromise.then(function() { return stuPromise; })
-    .then(function(stuRes) {
-      var students = stuRes.data || [];
+  Promise.all([stuPromise, apiGet(API_TRANSPORT_ROSTER + '?session=' + encodeURIComponent(session), true)])
+    .then(function(got) {
+      var students = got[0].data || [];
       var aMap = {};
-      transportRoutes.forEach(function(rt) {
-        (routeStuCache[rt._id] || []).forEach(function(a) {
-          var sid = String(a.studentId || (a.student && a.student._id));
-          aMap[sid] = {routeId: rt._id, routeName: rt.name, routeAmount: rt.amount};
-        });
+      (got[1].data || []).forEach(function(rt) {
+        var info = { routeName: rt.name, amount: routePriceFor(rt, session),
+                     months: ((transportFbs[rt._id] || {}).dueMonths || getSessionMonths()).length };
+        var put = function(s) { aMap[String(s._id)] = info; };
+        (rt.unassigned || []).forEach(put);
+        (rt.buses || []).forEach(function(b) { b.students.forEach(put); });
       });
       if (!students.length) {
         tbody.innerHTML = '<tr><td colspan="99" style="text-align:center;color:var(--text3);padding:14px">No students.</td></tr>';
@@ -2300,9 +2315,9 @@ function openClassBreakdown(cid, clsName, session) {
         var assign = aMap[String(stu._id)];
         var tCell  = '<td style="color:var(--text3);font-size:11px;font-weight:600">-</td>';
         if (assign) {
-          var tA = assign.routeAmount || 0;
-          total += tA * 12;
-          tCell = '<td class="transport-cell">Rs.' + tA.toLocaleString() + '/mo<br><span style="font-size:10px;color:var(--text3)">' + escH(assign.routeName || '') + '</span></td>';
+          var tA = assign.amount || 0, tY = tA * assign.months;
+          total += tY;
+          tCell = '<td class="transport-cell">Rs.' + tA.toLocaleString() + '/mo<br><span style="font-size:10px;color:var(--text3)">' + escH(assign.routeName || '') + ', ' + assign.months + 'mo = Rs.' + tY.toLocaleString() + '</span></td>';
         }
         return '<tr><td style="font-weight:700">' + escH(stu.name) + (stu.rollNo ? '<br><span style="font-size:10px;color:var(--text3)">Roll ' + stu.rollNo + '</span>' : '') + '</td>' + cells + tCell + '<td class="total-cell">Rs.' + total.toLocaleString() + '</td></tr>';
       }).join('');
@@ -2313,8 +2328,9 @@ function openClassBreakdown(cid, clsName, session) {
 
 function saveFeeStructure() {
   var session = document.getElementById('fs-session').value;
-  var sm      = parseInt(document.getElementById('fs-start-month').value) || 3;
+  var sm      = chosenStartMonth();
   if (!session) { toast('Session not loaded yet', 'error'); return; }
+  if (fsLoadedFor !== session) { toast('The saved fees are not loaded yet, so nothing is saved over them. Wait a moment or press "Try again".', 'error'); return; }
   var entries = [];
   for (var i = 0; i < feeHeads.length; i++) {
     var fh = feeHeads[i];
@@ -2325,15 +2341,15 @@ function saveFeeStructure() {
     if (!s.dueMonths.length)       { toast('Select due months for "' + fh.name + '"', 'error'); return; }
     entries.push({feeHeadId: fh._id, amount: s.amount, classIds: s.classIds, dueMonths: s.dueMonths});
   }
+  var noMonths = null;
   var transportEntries = transportRoutes.map(function(rt) {
     var tfb = transportFbs[rt._id] || {};
-    var dueMonths = (tfb.dueMonths && tfb.dueMonths.length)
-      ? tfb.dueMonths
-      : getSessionMonths();
     // this session's own price (the current session: the route's price from Tab 2)
     var amount = sessionPosition(session) === 'current' ? rt.amount : (Number(tfb.amount) > 0 ? Number(tfb.amount) : rt.amount);
-    return { routeId: rt._id, amount: amount, dueMonths: dueMonths };
+    if (Number(amount) >= 1 && tfb.dueMonths && !tfb.dueMonths.length && !noMonths) noMonths = rt.name;
+    return { routeId: rt._id, amount: amount, dueMonths: tfb.dueMonths || getSessionMonths() };
   }).filter(function(te) { return Number(te.amount) >= 1; });   // a free route has no fee row
+  if (noMonths) { toast('Choose at least one month for the route "' + noMonths + '"', 'error'); return; }
   if (!entries.length && !transportEntries.length) { toast('Enable at least one fee head', 'error'); return; }
   var btn = document.getElementById('save-structure-btn');
   setLoading(btn, true);
@@ -2342,6 +2358,8 @@ function saveFeeStructure() {
   })
     .then(function() {
       toast('Fee structure saved');
+      feeStatusDirty = true;
+      if (session === currentSession) loadRouteMonths();
       if (sessionPosition(session) === 'next' && SESSION_INFO && !SESSION_INFO.nextPrepared) refreshSessionInfo();
       renderFeeSetupSessionNote(session, true);
     })
@@ -3730,88 +3748,6 @@ function updateBulkBar() {
 }
 
 // 1. Pushes the specific month up to the Live Checkout panel
-function payArrearsModal(sid, type, targetMonthIndex) {
-  var stu = feeStatusData.find(function(s) { return s.studentId === sid; });
-  if (!stu) return;
-
-  var shortfall = 0;
-  var baseAmt = 0;
-  var fhName = '';
-  var feeHeadId = null;
-  var routeId = null;
-  var carryDue = 0;
-  var carryCr = 0;
-  var paidAmt = 0;
-
-  if (type === 'reg') {
-    (stu.entries || []).forEach(function(entry) {
-      var m = entry.months.find(function(mo) { return mo.monthIndex === targetMonthIndex; });
-      if (m) {
-        var mBase = m.baseAmount != null ? m.baseAmount : (m.amount || 0);
-        var mEff = m.effectiveDue != null ? m.effectiveDue : mBase;
-        var mLf = m.lateFee || 0;
-        var mShortfall = Math.max(0, mEff + mLf - (m.paidAmount || 0));
-        if (mShortfall > 0) {
-          shortfall += mShortfall;
-          baseAmt += mBase;
-          paidAmt += (m.paidAmount || 0);
-          carryDue += (m.previousDue || 0);
-          carryCr += (m.previousCredit || 0);
-          fhName = entry.feeHeadName;
-          feeHeadId = entry.feeHeadId;
-        }
-      }
-    });
-  } else {
-     if (stu.transport && stu.transport.months) {
-      var m = stu.transport.months.find(function(mo) { return mo.monthIndex === targetMonthIndex; });
-      if (m) {
-        var mBase = m.baseAmount != null ? m.baseAmount : (m.amount || 0);
-        var mEff = m.effectiveDue != null ? m.effectiveDue : mBase;
-        var mLf = m.lateFee || 0;
-        var mShortfall = Math.max(0, mEff + mLf - (m.paidAmount || 0));
-        if (mShortfall > 0) {
-          shortfall += mShortfall;
-          baseAmt += mBase;
-          paidAmt += (m.paidAmount || 0);
-          carryDue += (m.previousDue || 0);
-          carryCr += (m.previousCredit || 0);
-          fhName = 'Transport — ' + stu.transport.routeName;
-          routeId = stu.transport.routeId;
-        }
-      }
-    }
-  }
-
-  if (shortfall <= 0) { toast('No arrears for this month', 'info'); return; }
-
-  // Create a temporary payment object to feed the Modal
-  var tempKey = regPay({
-    studentId: sid,
-    feeHeadId: feeHeadId,
-    routeId: routeId,
-    monthIndex: targetMonthIndex,
-    amount: shortfall,        // The remaining shortfall to collect (e.g. 800)
-    baseAmount: baseAmt,      // Original base (e.g. 3800)
-    type: type === 'reg' ? 'regular' : 'transport',
-    session: currentSession,
-    name: stu.name,
-    fhName: fhName,
-    carryDue: carryDue,
-    carryCredit: carryCr,
-    waiverAmount: 0,
-    lateFee: 0,
-    paidAmount: paidAmt,     // Already paid (e.g. 3000)
-    isPartial: true,
-    isRecovered: false,      // Must be false so the modal shows the "Already paid" UI
-    isArrears: true          // Custom flag for the PDF
-  });
-
-  document.getElementById('pay-remark').value = 'Arrears cleared for ' + SHORT_MONTHS[targetMonthIndex];
-  openSinglePay(tempKey);
-}
-
-// 2. Opens the mini-modal to select which split PDF to print
 function openReceiptHistoryModal(sid, monthIndex, type) {
   var stu = feeStatusData.find(function(s) { return s.studentId === sid; });
   if (!stu) { toast('Student data not loaded', 'error'); return; }
@@ -5349,12 +5285,10 @@ function confirmDeletePayment() {
 }
 
 function quickAssignTransport(sid, rid, session) {
-  apiPost(API_TRANSPORT_ASSIGN, {studentId: sid, routeId: rid || null, session: session}, true)
-    .then(function() {
-      toast(rid ? 'Transport assigned' : 'Transport removed');
-      return loadFeeStatus();
-    })
-    .catch(function(e) { toast(e.message, 'error'); });
+  withCode(function(code) { return apiPost(API_TRANSPORT_ASSIGN, withCodeBody({studentId: sid, routeId: rid || null, session: session}, code), true); })
+    .then(function() { toast(rid ? 'Transport assigned' : 'Transport removed'); })
+    .catch(function(e) { toast(e.message, 'error'); })
+    .then(function() { return loadFeeStatus(); });   // also after a refusal: the box shows the real route again
 }
 
 function populateClassDropdowns() {
@@ -5385,8 +5319,9 @@ function escH(s) {
   return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+// A text inside onclick="f('...')". An apostrophe (O'Neil) ended the JavaScript text and the button did nothing.
 function escA(s) {
-  return String(s || '').replace(/'/g, '&#39;').replace(/"/g, '&quot;');
+  return escH(String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r?\n/g, ' '));
 }
 
 /* ─── Professional PDF Receipt ─────────────────────────────────── */
@@ -5712,7 +5647,7 @@ async function exportBusRosterExcel() {
 
   // ── Row 1: Big header ──
   ws.getRow(row).height = 40;
-  mergeStyle(row, 1, row, 6, '🏫  Hello School — Bus Roster',
+  mergeStyle(row, 1, row, 6, '🏫  ' + schoolTitle() + ' — Bus Roster',
     { bold: true, size: 16, color: { argb: C.white } }, C.purple, 'center');
   row++;
 
@@ -6282,10 +6217,9 @@ function loadBusDirectory() {
   if (!el) return;
   el.innerHTML = '<div class="fm-empty" style="padding:18px 0"><div class="ei">&#9203;</div>Loading buses...</div>';
 
-  var session = currentSession;
-  if (!session) return;
+  if (!currentSession) return;
 
-  apiGet(API_TRANSPORT_ROSTER + '?session=' + encodeURIComponent(session), true)
+  loadRoster()
     .then(function(r) {
       var routes = r.data || [];
 
@@ -6483,6 +6417,10 @@ function openBusDirectoryRoster(k) {
   openModal('bus-dir-modal');
 }
 
+// The name of the school on everything it prints or exports (GET /api/fee-collection/mode brings it)
+function nStudents(n) { return n + (n === 1 ? ' student' : ' students'); }
+function schoolTitle() { return window.SCHOOL_NAME || (window.duesMeta && window.duesMeta.schoolName) || 'Hello School'; }
+
 function printBusDirectoryRoster() {
   var d = window._busDirRosterData;
   if (!d) return;
@@ -6501,10 +6439,10 @@ function printBusDirectoryRoster() {
   d.routeGroups.forEach(function(g) {
     if (!g.students.length) return;
     rows += '<tr>' +
-      '<td colspan="7" style="padding:7px 11px;background:linear-gradient(135deg,#fff7ed,#ffedd5);border-top:2px solid #fed7aa">' +
+      '<td colspan="8" style="padding:7px 11px;background:linear-gradient(135deg,#fff7ed,#ffedd5);border-top:2px solid #fed7aa">' +
         '<span style="font-size:11px;font-weight:900;color:#c2410c;text-transform:uppercase;letter-spacing:.06em">&#128652; ' + escH(g.route.name) + '</span>' +
         '<span style="font-size:11px;color:#ea580c;font-weight:700;margin-left:8px">' + escH(g.route.from) + ' \u2192 ' + escH(g.route.to) + '</span>' +
-        '<span style="font-family:monospace;font-size:11px;font-weight:900;color:#059669;float:right">Rs.' + Number(g.route.amount || 0).toLocaleString() + '/month \u00d7 ' + g.students.length + ' students = Rs.' + (g.students.length * (g.route.amount || 0)).toLocaleString() + '/month</span>' +
+        '<span style="font-family:monospace;font-size:11px;font-weight:900;color:#059669;float:right">Rs.' + Number(g.route.amount || 0).toLocaleString() + '/month \u00d7 ' + nStudents(g.students.length) + ' = Rs.' + (g.students.length * (g.route.amount || 0)).toLocaleString() + '/month</span>' +
       '</td>' +
     '</tr>';
     g.students.forEach(function(s) {
@@ -6516,12 +6454,12 @@ function printBusDirectoryRoster() {
         '</td>' +
         '<td style="font-weight:800;color:#4f46e5">' + escH(s.class || '\u2014') + '</td>' +
         '<td style="font-weight:700">' + escH(s.fatherName || '\u2014') + '</td>' +
-        '<td style="font-weight:700;color:#4f46e5">' + escH(s.phone || '\u2014') + '</td>' +
+        '<td style="font-weight:700;color:#4f46e5;white-space:nowrap">' + escH(s.phone || '\u2014') + '</td>' +
         '<td>' +
           '<div style="font-weight:800;color:#c2410c">' + escH(g.route.name) + '</div>' +
           '<div style="font-size:10px;color:#94a3b8">' + escH(g.route.from) + ' \u2192 ' + escH(g.route.to) + '</div>' +
         '</td>' +
-        '<td style="font-family:monospace;font-weight:900;color:#059669">Rs.' + Number(g.route.amount || 0).toLocaleString() + '/month</td>' +
+        '<td style="font-family:monospace;font-weight:900;color:#059669;white-space:nowrap">Rs.' + Number(g.route.amount || 0).toLocaleString() + '/month</td>' +
         '<td style="width:90px"></td>' +
       '</tr>';
     });
@@ -6531,7 +6469,7 @@ function printBusDirectoryRoster() {
   var revRows = d.routeGroups.map(function(g) {
     return '<tr>' +
       '<td style="font-size:12px;font-weight:800;color:#c2410c">&#128652; ' + escH(g.route.name) + '</td>' +
-      '<td style="font-family:monospace;font-weight:700">' + g.students.length + ' students</td>' +
+      '<td style="font-family:monospace;font-weight:700">' + nStudents(g.students.length) + '</td>' +
       '<td style="font-family:monospace;font-weight:700">Rs.' + Number(g.route.amount || 0).toLocaleString() + '/month</td>' +
       '<td style="font-family:monospace;font-weight:900;color:#059669">Rs.' + Number(g.students.length * (g.route.amount || 0)).toLocaleString() + '/month</td>' +
     '</tr>';
@@ -6557,9 +6495,9 @@ function printBusDirectoryRoster() {
       '.sec-lbl::after{content:"";flex:1;height:1px;background:#e2e8f0;margin-left:4px}' +
       'table.main-tbl{width:100%;border-collapse:collapse;border:1.5px solid #e2e8f0;border-radius:10px;overflow:hidden;margin-bottom:22px}' +
       'table.main-tbl thead tr{background:linear-gradient(135deg,#4f46e5,#7c3aed)}' +
-      'table.main-tbl thead th{padding:10px 11px;font-size:9px;text-transform:uppercase;letter-spacing:.09em;color:#fff;font-weight:800;text-align:left;white-space:nowrap}' +
+      'table.main-tbl thead th{padding:10px 8px;font-size:9px;text-transform:uppercase;letter-spacing:.06em;color:#fff;font-weight:800;text-align:left}' +
       'table.main-tbl tbody tr:nth-child(even){background:#f8fafc}' +
-      'table.main-tbl tbody td{padding:9px 11px;border-bottom:1px solid #f1f5f9;vertical-align:middle}' +
+      'table.main-tbl tbody td{padding:9px 8px;border-bottom:1px solid #f1f5f9;vertical-align:middle;font-size:12px;overflow-wrap:break-word}' +
       'table.rev-tbl{width:100%;border-collapse:collapse;border:1.5px solid #e2e8f0;border-radius:10px;overflow:hidden}' +
       'table.rev-tbl thead tr{background:linear-gradient(135deg,#059669,#10b981)}' +
       'table.rev-tbl thead th{padding:9px 11px;font-size:9px;text-transform:uppercase;letter-spacing:.09em;color:#fff;font-weight:800;text-align:left}' +
@@ -6570,12 +6508,12 @@ function printBusDirectoryRoster() {
       '.sig-lbl{font-size:10px;color:#94a3b8;font-weight:600}' +
       '.pabtn{display:flex;justify-content:center;gap:12px;padding:16px 32px 24px}' +
       '.pabtn button{border-radius:9px;padding:10px 24px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;border:none}' +
-      '@media print{body{background:#fff;padding:0}.wrap{box-shadow:none;border-radius:0}.pabtn{display:none!important}}' +
+      '@page{size:A4 landscape;margin:8mm}@media print{body{background:#fff;padding:0}.wrap{box-shadow:none;border-radius:0;max-width:none}.pabtn{display:none!important}}' +
     '</style></head><body>' +
     '<div class="wrap">' +
 
     '<div class="hdr">' +
-      '<div class="hdr-title">&#127979; Hello School \u2014 Bus Roster</div>' +
+      '<div class="hdr-title">&#127979; ' + escH(schoolTitle()) + ' \u2014 Bus Roster</div>' +
       '<div class="hdr-sub">' +
         'Bus: <b>' + escH(d.busNumber || 'No No.') + '</b>' +
         ' &nbsp;&middot;&nbsp; Routes: <b>' + escH(routeNames) + '</b>' +
@@ -6590,11 +6528,11 @@ function printBusDirectoryRoster() {
         '<div class="ibox"><div class="il">Driver Name</div><div class="iv">' + escH(d.driverName) + '</div></div>' +
         '<div class="ibox"><div class="il">Driver Contact</div><div class="iv">' + escH(d.driverContact) + '</div></div>' +
         '<div class="ibox"><div class="il">Capacity</div><div class="iv">' + (d.capacity ? d.capacity + ' seats' : 'Not set') + '</div></div>' +
-        '<div class="ibox"><div class="il">Total Students</div><div class="iv">' + totalStudents + ' students</div></div>' +
+        '<div class="ibox"><div class="il">Total Students</div><div class="iv">' + nStudents(totalStudents) + '</div></div>' +
         '<div class="ibox"><div class="il">Est. Monthly Revenue</div><div class="iv green">Rs.' + monthlyRevenue.toLocaleString() + '</div></div>' +
       '</div>' +
 
-      '<div class="sec-lbl">Student Roster &nbsp;<span style="color:#4f46e5;font-size:13px;font-weight:900">' + totalStudents + ' students</span></div>' +
+      '<div class="sec-lbl">Student Roster &nbsp;<span style="color:#4f46e5;font-size:13px;font-weight:900">' + nStudents(totalStudents) + '</span></div>' +
 
       '<table class="main-tbl"><thead><tr>' +
         '<th style="width:34px">#</th>' +
@@ -6616,7 +6554,7 @@ function printBusDirectoryRoster() {
         revRows +
         '<tr class="tr-tot">' +
           '<td colspan="2">Total</td>' +
-          '<td>' + totalStudents + ' students</td>' +
+          '<td>' + nStudents(totalStudents) + '</td>' +
           '<td>Rs.' + monthlyRevenue.toLocaleString() + '/month</td>' +
         '</tr>' +
       '</tbody></table>' +
@@ -6709,7 +6647,7 @@ async function exportBusDirectoryExcel() {
 
   // ── Row 1: Big header ──
   ws.getRow(row).height = 40;
-  mergeStyle(row, 1, row, 8, '🏫  Hello School — Bus Roster',
+  mergeStyle(row, 1, row, 8, '🏫  ' + schoolTitle() + ' — Bus Roster',
     { bold: true, size: 16, color: { argb: C.white } }, C.purple, 'center');
   row++;
 
@@ -6957,22 +6895,13 @@ function loadClassTransportSummary() {
 
   var studentsPromise = allStudents.length ? Promise.resolve() : loadAllStudents();
 
-  studentsPromise.then(function() {
-    var routePromises = transportRoutes.map(function(rt) {
-      if (routeStuCache[rt._id]) return Promise.resolve();
-      return apiGet(API_TRANSPORT_ASSIGN + '?routeId=' + rt._id, true)
-        .then(function(r) { routeStuCache[rt._id] = r.data || []; });
-    });
-    return Promise.all(routePromises);
-  }).then(function() {
-
-    // Build studentId → route map
+  return Promise.all([studentsPromise, loadRoster()]).then(function(got) {
+    // studentId → route
     var assignMap = {};
-    transportRoutes.forEach(function(rt) {
-      (routeStuCache[rt._id] || []).forEach(function(a) {
-        var sid = String(a.studentId || (a.student && a.student._id));
-        assignMap[sid] = { routeName: rt.name, routeId: rt._id };
-      });
+    (got[1].data || []).forEach(function(rt) {
+      var put = function(s) { assignMap[String(s._id)] = { routeName: rt.name, routeId: rt._id }; };
+      (rt.unassigned || []).forEach(put);
+      (rt.buses || []).forEach(function(b) { b.students.forEach(put); });
     });
 
     // Group by class
@@ -6989,7 +6918,7 @@ function loadClassTransportSummary() {
 
     var entries = Object.keys(classMap).map(function(cid) {
       return { cid: cid, className: classMap[cid].className, students: classMap[cid].students };
-    }).sort(function(a, b) { return a.className.localeCompare(b.className); });
+    }).sort(function(a, b) { return classPlace(a.cid) - classPlace(b.cid); });
 
     if (!entries.length) { el.innerHTML = '<div class="fm-empty">No students found.</div>'; return; }
 
@@ -7221,7 +7150,7 @@ function printCollectionReport() {
   var html = '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Fee Collection Report</title><style>' + css + '</style></head><body>' +
     '<div class="wrap">' +
     '<div class="hdr">' +
-      '<h1>&#128202; Fee Collection Report &mdash; Hello School</h1>' +
+      '<h1>&#128202; Fee Collection Report &mdash; ' + escH(schoolTitle()) + '</h1>' +
       '<p>Date Range: ' + sh(dateLabel) + ' &nbsp;&middot;&nbsp; Session: ' + sh(currentSession) + ' &nbsp;&middot;&nbsp; Generated: ' + new Date().toLocaleString('en-IN') + '</p>' +
     '</div>' +
     '<div class="kpi-row">' + kpiHtml + '</div>' +
@@ -7464,16 +7393,9 @@ function initFinancialOverview() {
   // Populate session selector
   var sel = document.getElementById('fo-session');
   if (sel && sel.options.length <= 1) {
-    var y1 = parseInt(currentSession.split('-')[0]);
-    var sessions = [
-      (y1 - 1) + '-' + String(y1).slice(2),
-      y1 + '-' + String(y1 + 1).slice(2),
-      (y1 + 1) + '-' + String(y1 + 2).slice(2)
-    ];
-    sel.innerHTML = sessions.map(function(s) {
-      var p = s.split('-');
-      return '<option value="' + s + '"' + (s === currentSession ? ' selected' : '') + '>' +
-        p[0] + '-20' + p[1] + (s === currentSession ? ' (Current)' : '') + '</option>';
+    sel.innerHTML = sessionList().filter(function(o) { return o.prepared !== false; }).map(function(o) {
+      return '<option value="' + o.session + '"' + (o.session === currentSession ? ' selected' : '') + '>' +
+        escH(sessionLabelOf(o.session)) + (o.position === 'current' ? ' (Current)' : '') + '</option>';
     }).join('');
   }
 }
@@ -7632,29 +7554,36 @@ function getDuesDateRangeLabel() {
   return fM + ' to ' + tM;
 }
 
+// Months of a session for the two month boxes: from its first month till this month (a finished session: all 12)
+function setDuesMonths(session) {
+  var y = parseInt(String(session).split('-')[0], 10);
+  if (!y) return;
+  var ym = function(k) { var m = startMonth + k; return (y + Math.floor(m / 12)) + '-' + String(m % 12 + 1).padStart(2, '0'); };
+  var d = new Date(), now = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'), last = 11;
+  if (sessionPosition(session) !== 'past') {
+    if (now < ym(0)) last = 0;                                    // not started yet
+    else for (var k = 0; k < 12; k++) if (ym(k) === now) last = k;
+  }
+  document.getElementById('dues-from').value = ym(0);
+  document.getElementById('dues-to').value = ym(last);
+}
 function initDuesTab() {
-  var fsSession = document.getElementById('fs-session');
-  if (fsSession) document.getElementById('dues-session').innerHTML = fsSession.innerHTML;
-  
-  var clsHtml = '<option value="">All Classes</option>' + classes.map(function(c) {
+  // The session on this page unless another one was chosen here. (The list was copied from Fee Setup with that tab's
+  // choice: after working on the next session there, this report opened on the next session and said "All clear".)
+  var ses = document.getElementById('dues-session'), cls = document.getElementById('dues-class'), hadS = ses.value, hadC = cls.value;
+  ses.innerHTML = sessionList().filter(function(o) { return o.prepared !== false; }).map(function(o) {
+    return '<option value="' + o.session + '">' + escH(sessionLabelOf(o.session)) + (o.position === 'current' ? ' (Current)' : o.position === 'next' ? ' (Next)' : ' (Previous)') + '</option>';
+  }).join('');
+  ses.value = hadS || currentSession;
+  if (ses.selectedIndex < 0) ses.value = currentSession;
+  cls.innerHTML = '<option value="">All Classes</option>' + classes.map(function(c) {
     return '<option value="' + c._id + '">' + escH(c.className) + '</option>';
   }).join('');
-  document.getElementById('dues-class').innerHTML = clsHtml;
-
-  // NEW: Auto-set month pickers (default to session start up to current month)
-  var today = new Date();
-  var currentY = today.getFullYear();
-  var currentM = String(today.getMonth() + 1).padStart(2, '0');
-  var startM = String(startMonth + 1).padStart(2, '0');
-  var startY = today.getMonth() < startMonth ? currentY - 1 : currentY;
-
-  if (!document.getElementById('dues-from').value) {
-      document.getElementById('dues-from').value = startY + '-' + startM;
-  }
-  if (!document.getElementById('dues-to').value) {
-      document.getElementById('dues-to').value = currentY + '-' + currentM;
-  }
+  cls.value = hadC;
+  if (cls.selectedIndex < 0) cls.value = '';
+  if (!document.getElementById('dues-from').value || !document.getElementById('dues-to').value) setDuesMonths(ses.value);
 }
+function duesSessionChanged() { setDuesMonths(document.getElementById('dues-session').value); duesFiltersChanged(); }
 
 // Changing the session, class or months only clears the old results. Nothing loads until
 // "Dues Report" or "Fee Chart" is pressed, so picking months never starts a report nobody asked for.
@@ -7734,10 +7663,7 @@ function loadDuesReport() {
       }).filter(function(s) { return s.calculatedTotalDue > 0; });
       
       duesData.sort(function(a, b) {
-        var cA = (a.class && a.class.className) || '';
-        var cB = (b.class && b.class.className) || '';
-        if (cA !== cB) return cA.localeCompare(cB);
-        return a.name.localeCompare(b.name);
+        return classPlace(a.class && a.class._id) - classPlace(b.class && b.class._id) || String(a.name).localeCompare(String(b.name));
       });
 
       renderDuesTable();
@@ -7776,7 +7702,7 @@ function renderDuesTable() {
     if (waNumber) {
       var waText = (typeof window.frDuesWhatsappText === 'function' && window.frDuesWhatsappText(s, clsName)) ||
         ("Dear Parent (" + (s.fatherName || "Guardian") + "),\n\n" +
-        "Reminder from Hello School: Pending dues of Rs. " + s.calculatedTotalDue.toLocaleString('en-IN') +
+        "Reminder from " + schoolTitle() + ": Pending dues of Rs. " + s.calculatedTotalDue.toLocaleString('en-IN') +
         " for *" + s.name + "* (Class: " + clsName + "). Please clear at your earliest convenience.");
       var waMsg = encodeURIComponent(waText);
       var cleanPhone = waNumber.replace(/\D/g,'');
@@ -7872,10 +7798,11 @@ function sendDuesViaApp() {
   var btn = document.getElementById('dues-send-app-btn');
   setLoading(btn, true);
 
+  // the last day of this month, written from the local date (toISOString gave the day before in India)
   var now = new Date();
-  var dueDate = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-  var dueDateStr = dueDate.toISOString().split('T')[0];
-  var monthLabel = MONTHS[now.getMonth()];
+  var last = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+  var dueDateStr = last.getFullYear() + '-' + String(last.getMonth() + 1).padStart(2, '0') + '-' + String(last.getDate()).padStart(2, '0');
+  var rangeLabel = getDuesDateRangeLabel();   // the months of the report on the screen
 
   // Build the per-student payload with custom title + description each
   var studentsPayload = selected.map(function(s) {
@@ -7888,7 +7815,7 @@ function sendDuesViaApp() {
       studentId:   s.studentId,
       amount:      s.calculatedTotalDue,
       title:       'Fee Reminder — Rs.' + s.calculatedTotalDue.toLocaleString('en-IN') + ' due',
-      description: 'Pending fee dues up to ' + monthLabel +
+      description: 'Pending fee dues (' + rangeLabel + ')' +
                    ' total Rs.' + s.calculatedTotalDue.toLocaleString('en-IN') + splitText +
                    '. Kindly clear the outstanding amount at the school office or via the app.'
     };
@@ -7966,7 +7893,7 @@ function printDuesPDF() {
   ].join('');
 
   var html = '<!DOCTYPE html><html><head><title>Dues Report</title><style>' + css + '</style></head><body>' +
-    '<h2>Hello School — Dues & Defaulters Report</h2>' +
+    '<h2>' + escH(schoolTitle()) + ' — Dues &amp; Defaulters Report</h2>' +
     '<div class="info">Session: <b>' + escH(session) + '</b> &middot; Class: <b>' + escH(clsFilter === 'All Classes' ? 'All' : clsFilter) + '</b> &middot; Range: <b>' + rangeLabel + '</b> &middot; Total Defaulters: <b>' + duesData.length + '</b> &middot; Generated: ' + dateStr + '</div>' +
     '<table><thead><tr><th>#</th><th>Student Name</th><th>Class</th><th>Father\'s Name</th><th>Contact No.</th><th>Route</th><th style="text-align:right">Regular Fee</th><th style="text-align:right">Transport Fee</th><th style="text-align:right">Total Due</th></tr></thead>' +
     '<tbody>' + rows + 
@@ -7978,6 +7905,7 @@ function printDuesPDF() {
     '<script>window.print();</script></body></html>';
 
   var w = window.open('', '_blank');
+  if (!w) { toast('Please allow popups to print', 'error'); return; }
   w.document.write(html);
   w.document.close();
 }
@@ -8011,7 +7939,7 @@ async function exportDuesExcel() {
 
   // Header 
   ws.mergeCells('A1:I1');
-  ws.getCell('A1').value = 'Hello School — Dues & Defaulters Report';
+  ws.getCell('A1').value = schoolTitle() + ' — Dues & Defaulters Report';
   ws.getCell('A1').font = mkFont({ bold: true, size: 14, color: { argb: 'FFFFFFFF' } });
   ws.getCell('A1').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDC2626' } };
   ws.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
@@ -8501,8 +8429,9 @@ function loadExtraFeeStudents() {
   list.innerHTML = '<div class="fm-empty" style="padding:10px;">Loading students...</div>';
 
   apiGet(API_ENDPOINTS.STUDENTS + '?classId=' + cid + '&limit=500', true)
-    .then(function(res) { renderExtraFeeStudentCheckboxes(res.data || []); })
-    .catch(function(e) { list.innerHTML = '<div class="fm-empty" style="color:var(--red);">Failed: ' + escH(e.message) + '</div>'; });
+    // only the class chosen now may fill the list, not a slow answer for the class before
+    .then(function(res) { if (document.getElementById('ef-class').value === cid) renderExtraFeeStudentCheckboxes(res.data || []); })
+    .catch(function(e) { if (document.getElementById('ef-class').value === cid) list.innerHTML = '<div class="fm-empty" style="color:var(--red);">Could not be loaded: ' + escH(e.message) + '</div>'; });
 }
 
 function renderExtraFeeStudentCheckboxes(stus) {
@@ -8583,19 +8512,56 @@ function submitExtraFees() {
     .finally(function() { setLoading(btn, false); btn.innerHTML = 'Assign Extra Fees'; });
 }
 
-// 2. Load History & Edit/Delete Feature
-function loadExtraDuesHistory() {
+// 2. The list: search, filters and pages (it showed the last 100 entries of the whole school and no more)
+var efPage = 1, efReq = 0, efTimer = null;
+function efFilterChanged(typing) {
+  clearTimeout(efTimer);
+  efTimer = setTimeout(function() { loadExtraDuesHistory(1); }, typing ? 350 : 0);
+}
+function initExtraDuesFilters() {
+  var ses = document.getElementById('efh-session'), cls = document.getElementById('efh-class');
+  if (ses && !ses.options.length) {
+    ses.innerHTML = '<option value="">All sessions</option>' + sessionList().filter(function(o) { return o.prepared !== false; }).map(function(o) {
+      return '<option value="' + o.session + '">' + escH(sessionLabelOf(o.session)) + '</option>';
+    }).join('');
+  }
+  if (cls && cls.options.length <= 1) {
+    cls.innerHTML = '<option value="">All classes</option>' + classes.map(function(c) { return '<option value="' + c._id + '">' + escH(c.className) + '</option>'; }).join('');
+  }
+}
+function loadExtraDuesHistory(page) {
   var tbody = document.getElementById('ef-history-tbody'); 
   if (!tbody) return;
+  initExtraDuesFilters();
+  if (typeof page === 'number') efPage = page;
+  var val = function(id) { var el = document.getElementById(id); return el ? el.value.trim() : ''; };
+  var q = ['page=' + efPage, 'limit=50'];
+  [['q', 'efh-q'], ['status', 'efh-status'], ['classId', 'efh-class'], ['session', 'efh-session']].forEach(function(f) {
+    if (val(f[1])) q.push(f[0] + '=' + encodeURIComponent(val(f[1])));
+  });
+  var filtered = q.length > 2, my = ++efReq;
 
-  tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;">Loading history...</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;">Loading...</td></tr>';
 
-  apiGet(API_BASE_URL + '/fee/extra-dues', true)
+  apiGet(API_BASE_URL + '/fee/extra-dues?' + q.join('&'), true)
     .then(function(res) {
+      if (my !== efReq) return;
       var notices = res.data || [];
-      
+      var pg = res.pagination || { page: 1, totalPages: 1 }, tot = res.totals;
+      // the last entry of the last page was deleted
+      if (!notices.length && efPage > 1 && pg.totalPages >= 1) return loadExtraDuesHistory(Math.min(pg.totalPages, efPage - 1));
+      var rs = function(n) { return 'Rs.' + Number(n || 0).toLocaleString('en-IN'); };
+      var totEl = document.getElementById('efh-totals');
+      if (totEl) totEl.innerHTML = tot && tot.count ? '<b>' + tot.count + '</b> entr' + (tot.count === 1 ? 'y' : 'ies') + ' &middot; <b style="color:#dc2626">' + rs(tot.pending) + '</b> still to pay (' + tot.pendingCount + ') &middot; <b style="color:#059669">' + rs(tot.paid) + '</b> paid' : '';
+      var pager = document.getElementById('efh-pager');
+      if (pager) pager.innerHTML = pg.totalPages > 1
+        ? '<button class="btn-edit" ' + (efPage <= 1 ? 'disabled ' : '') + 'onclick="loadExtraDuesHistory(' + (efPage - 1) + ')">&larr; Newer</button>' +
+          '<span>Page ' + efPage + ' of ' + pg.totalPages + '</span>' +
+          '<button class="btn-edit" ' + (efPage >= pg.totalPages ? 'disabled ' : '') + 'onclick="loadExtraDuesHistory(' + (efPage + 1) + ')">Older &rarr;</button>'
+        : '';
+
       if (notices.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color: var(--slate-500); padding: 20px;">No extra dues assigned yet.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color: var(--slate-500); padding: 20px;">' + (filtered ? 'Nothing found with this search.' : 'No extra dues assigned yet.') + '</td></tr>';
         return;
       }
 
@@ -8660,7 +8626,7 @@ function loadExtraDuesHistory() {
           </td>
           <td>
             <div style="font-weight: 700; color: var(--slate-800); font-size: 13px;">${escH(n.title)}</div>
-            ${n.description ? `<div style="font-size: 10px; color: var(--text3); margin-top: 2px; max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${escA(n.description)}">${escH(n.description)}</div>` : ''}
+            ${n.description ? `<div style="font-size: 10px; color: var(--text3); margin-top: 2px; max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${escH(n.description)}">${escH(n.description)}</div>` : ''}
           </td>
           <td style="font-size: 12px; font-weight: 700; color: var(--text2);">${displayDueDate}</td>
           <td style="font-family: 'JetBrains Mono', monospace; font-weight: 800; color: var(--brand); font-size: 14px;">Rs.${n.amount.toLocaleString('en-IN')}</td>
@@ -8672,15 +8638,9 @@ function loadExtraDuesHistory() {
       tbody.innerHTML = html;
     })
     .catch(function(e) {
-      console.error(e);
-      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color: #EF4444; padding: 15px;">Failed to load history: ${e.message}</td></tr>`;
+      if (my !== efReq) return;
+      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color: #EF4444; padding: 15px;">Failed to load history: ${escH(e.message)}</td></tr>`;
     });
-}
-
-// Utility function to escape HTML strings to prevent breaking layout
-function escA(str) {
-  if (!str) return '';
-  return str.toString().replace(/'/g, "\\'").replace(/"/g, '&quot;');
 }
 
 function openEditExtraDue(id, title, amount, dueDate, safeDesc) {

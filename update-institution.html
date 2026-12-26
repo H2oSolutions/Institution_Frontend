@@ -1,41 +1,11 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-    <title>Update Institution</title>
+<meta charset="UTF-8">
+<title>HelloSchool</title>
+<!-- An old page that nothing links to any more. Whoever still has it saved lands on the page that replaced it. -->
+<meta http-equiv="refresh" content="0; url=dashboard.html">
+<script>location.replace('dashboard.html');</script>
 </head>
-<body>
-    <h2>Update Institution Data</h2>
-    <button onclick="updateInstitution()">Update My Institution</button>
-    <div id="result"></div>
-
-    <script>
-    async function updateInstitution() {
-        const token = localStorage.getItem('token');
-        
-        const response = await fetch('https://institution-backend-kkw8.onrender.com/api/institution/profile', {
-            method: 'PUT',
-            headers: {
-                'Authorization': `Bearer ${token}`,
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                address: {
-                    state: "Uttar Pradesh",
-                    district: "Moradabad",
-                    city: "Moradabad",
-                    location: "City Center"
-                },
-                contacts: {
-                    mobile1: "9876543210",
-                    mobile2: "9876543211",
-                    email: "test@example.com"
-                }
-            })
-        });
-        
-        const data = await response.json();
-        document.getElementById('result').innerHTML = '<pre>' + JSON.stringify(data, null, 2) + '</pre>';
-    }
-    </script>
-</body>
+<body><p>This page has moved: <a href="dashboard.html">open it here</a>.</p></body>
 </html>

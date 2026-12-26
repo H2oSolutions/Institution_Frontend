@@ -131,6 +131,7 @@ input:disabled{opacity:0.5;cursor:not-allowed;}
   <button class="hdr-back" onclick="goDashboard()">← Back</button>
   <div class="hdr-mark">E</div>
   <div class="hdr-title">Exam Management</div>
+  <select id="exam-session" onchange="changeSession(this)" title="Session" style="display:none;width:auto;padding:7px 12px;border-radius:20px;font-size:13px;font-weight:600;"></select>
   <div class="hdr-badge">Premium</div>
 </div>
 
@@ -435,7 +436,7 @@ input:disabled{opacity:0.5;cursor:not-allowed;}
         </div>
         
        <div class="grid2" style="grid-template-columns: 1fr 1fr 1fr 1fr; margin-top:16px;">
-          <div class="fg"><label>Academic Session</label><input type="text" id="rc-session-text" value="2026-27"></div>
+          <div class="fg"><label>Academic Session</label><input type="text" id="rc-session-text" value=""></div>
           <div class="fg"><label>Issue Date</label><input type="text" id="rc-date-text" value="___________"></div>
           <div class="fg"><label>Promotion Text</label><input type="text" id="rc-promo-text" value="Promoted to Class ___________"></div>
           <div class="fg"><label>Re-open Text</label><input type="text" id="rc-reopen-text" value="School reopens on ___________"></div>
@@ -478,7 +479,9 @@ input:disabled{opacity:0.5;cursor:not-allowed;}
 <div class="toast" id="toast"></div>
 
 <script src="js/config-v2.js"></script>
+<script src="js/module-lock.js" data-module="exam"></script>
 <script src="js/api.js"></script>
+<script src="js/security-code.js"></script>
 <script src="js/exam-management.js"></script>
 </body>
 </html>

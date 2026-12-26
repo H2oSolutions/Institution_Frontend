@@ -1,4 +1,6 @@
-// mapping.js - UPDATED: Smart merge for Section 4 - allows adding classes/subjects to existing assignments
+// mapping.js - Part 2: levels, class teachers, subjects of a class, subject teachers.
+// Names typed by the school go through esc() before they are put into the page.
+const esc = v => escapeHTML(v == null ? '' : v);
 
 let staffData = [];
 let classesData = [];
@@ -153,7 +155,7 @@ function generateLevelDesignationEditForm(data) {
     return `
         <div class="edit-form-group">
             <label>Designation</label>
-            <input type="text" value="${designationName}" disabled class="disabled-input">
+            <input type="text" value="${esc(designationName)}" disabled class="disabled-input">
         </div>
         <div class="edit-form-group">
             <label>Assigned Level * (Choose ONE only)</label>
@@ -171,7 +173,7 @@ function setupLevelDesignationEditForm(data) {
         if (!level || !level._id) return;
         const isChecked = currentLevelId === level._id;
         const label = document.createElement('label');
-        label.innerHTML = `<input type="radio" name="edit-level" value="${level._id}" ${isChecked ? 'checked' : ''}> ${level.levelName || 'Unnamed'}`;
+        label.innerHTML = `<input type="radio" name="edit-level" value="${level._id}" ${isChecked ? 'checked' : ''}> ${esc(level.levelName || 'Unnamed')}`;
         container.appendChild(label);
     });
 }
@@ -182,7 +184,7 @@ function generateStaffClassEditForm(data) {
     return `
         <div class="edit-form-group">
             <label>Staff Name</label>
-            <input type="text" value="${staffName}" disabled class="disabled-input">
+            <input type="text" value="${esc(staffName)}" disabled class="disabled-input">
         </div>
         <div class="edit-form-group">
             <label for="edit-designation">Designation *</label>
@@ -205,7 +207,7 @@ function setupStaffClassEditForm(data) {
         if (!cls || !cls._id) return;
         const isChecked = assignedClassIds.includes(cls._id);
         const label = document.createElement('label');
-        label.innerHTML = `<input type="checkbox" name="edit-class" value="${cls._id}" ${isChecked ? 'checked' : ''}> ${formatClassName(cls)}`;
+        label.innerHTML = `<input type="checkbox" name="edit-class" value="${cls._id}" ${isChecked ? 'checked' : ''}> ${esc(formatClassName(cls))}`;
         container.appendChild(label);
     });
 }
@@ -216,7 +218,7 @@ function generateClassSubjectEditForm(data) {
     return `
         <div class="edit-form-group">
             <label>Class</label>
-            <input type="text" value="${className}" disabled class="disabled-input">
+            <input type="text" value="${esc(className)}" disabled class="disabled-input">
         </div>
         <div class="edit-form-group">
             <label>Assigned Subjects *</label>
@@ -232,7 +234,7 @@ function setupClassSubjectEditForm(data) {
         if (!subject || !subject._id) return;
         const isChecked = assignedSubjectIds.includes(subject._id);
         const label = document.createElement('label');
-        label.innerHTML = `<input type="checkbox" name="edit-subject" value="${subject._id}" ${isChecked ? 'checked' : ''}> ${subject.subjectName || 'Unnamed'}`;
+        label.innerHTML = `<input type="checkbox" name="edit-subject" value="${subject._id}" ${isChecked ? 'checked' : ''}> ${esc(subject.subjectName || 'Unnamed')}`;
         container.appendChild(label);
     });
 }
@@ -243,7 +245,7 @@ function generateTeacherSubjectEditForm(data) {
     return `
         <div class="edit-form-group">
             <label>Teacher Name</label>
-            <input type="text" value="${teacherName}" disabled class="disabled-input">
+            <input type="text" value="${esc(teacherName)}" disabled class="disabled-input">
         </div>
         <div class="edit-form-group">
             <label for="edit-ts-designation">Designation *</label>
@@ -278,7 +280,7 @@ function setupTeacherSubjectEditForm(data) {
         if (!cls || !cls._id) return;
         const isChecked = allTeacherClassIds.includes(cls._id);
         const label = document.createElement('label');
-        label.innerHTML = `<input type="checkbox" name="edit-ts-class" value="${cls._id}" ${isChecked ? 'checked' : ''} onchange="reloadEditSubjects()"> ${formatClassName(cls)}`;
+        label.innerHTML = `<input type="checkbox" name="edit-ts-class" value="${cls._id}" ${isChecked ? 'checked' : ''} onchange="reloadEditSubjects()"> ${esc(formatClassName(cls))}`;
         classContainer.appendChild(label);
     });
 
@@ -326,7 +328,7 @@ function reloadEditSubjects() {
             if (!subject || !subject._id) return;
             const isChecked = existingSubjectIds.includes(subject._id);
             const label = document.createElement('label');
-            label.innerHTML = `<input type="checkbox" name="edit-subject" value="${subject._id}" data-class-id="${classId}" ${isChecked ? 'checked' : ''}> ${subject.subjectName || 'Unnamed'}`;
+            label.innerHTML = `<input type="checkbox" name="edit-subject" value="${subject._id}" data-class-id="${classId}" ${isChecked ? 'checked' : ''}> ${esc(subject.subjectName || 'Unnamed')}`;
             container.appendChild(label);
         });
     });
@@ -422,31 +424,29 @@ async function saveTeacherSubjectEdit(id, data) {
 
     try {
         const teacherId = safeGet(data, 'teacherId._id', null);
+        const mine = teacherSubjectMappings.filter(m => safeGet(m, 'teacherId._id') === teacherId);
+        const shown = mine.map(m => safeGet(m, 'classId._id'));   // the classes that were ticked in this window
 
         const staffMapping = staffClassMappings.find(m => m.staffId?._id === teacherId);
         if (staffMapping && staffMapping._id) {
+            // a class the teacher has without any subject is not shown here, so it must not be lost here
+            const others = (staffMapping.assignedClasses || []).map(c => c?._id || c).filter(id => id && !shown.includes(id));
             await apiPut(API_ENDPOINTS.STAFF_CLASS_MAPPING + '/' + staffMapping._id, {
                 designationId,
-                assignedClasses: selectedClassIds
+                assignedClasses: [...new Set([...selectedClassIds, ...others])]
             }, true);
         }
 
-        const existingMappings = teacherSubjectMappings.filter(
-            m => safeGet(m, 'teacherId._id') === teacherId
-        );
-        if (existingMappings.length > 0) {
-            await Promise.all(
-                existingMappings.map(m =>
-                    apiDelete(API_ENDPOINTS.TEACHER_SUBJECT_MAPPING + '/' + m._id, true)
-                )
-            );
-        }
-
-        const ops = Object.entries(classSubjectMap)
-            .filter(([, subjectIds]) => subjectIds.length > 0)
-            .map(([classId, subjectIds]) =>
-                apiPost(API_ENDPOINTS.TEACHER_SUBJECT_MAPPING, { teacherId, classId, subjectIds }, true)
-            );
+        // class by class: change, add or remove (all of them used to be deleted first and then made again,
+        // so a lost connection in between left the teacher with nothing)
+        const ops = Object.entries(classSubjectMap).filter(([, ids]) => ids.length > 0).map(([classId, subjectIds]) => {
+            const had = mine.find(m => safeGet(m, 'classId._id') === classId);
+            return had
+                ? apiPut(API_ENDPOINTS.TEACHER_SUBJECT_MAPPING + '/' + had._id, { subjectIds }, true)
+                : apiPost(API_ENDPOINTS.TEACHER_SUBJECT_MAPPING, { teacherId, classId, subjectIds }, true);
+        });
+        mine.filter(m => !classSubjectMap[safeGet(m, 'classId._id')]).forEach(m =>
+            ops.push(apiDelete(API_ENDPOINTS.TEACHER_SUBJECT_MAPPING + '/' + m._id, true)));
 
         await Promise.all(ops);
 
@@ -591,7 +591,7 @@ function setupLevelDesignationSection() {
     levelsData.forEach(level => {
         if (!level || !level._id) return;
         const label = document.createElement('label');
-        label.innerHTML = `<input type="radio" name="ld-level" value="${level._id}"> ${level.levelName || 'Unnamed Level'}`;
+        label.innerHTML = `<input type="radio" name="ld-level" value="${level._id}"> ${esc(level.levelName || 'Unnamed Level')}`;
         levelsContainer.appendChild(label);
     });
 }
@@ -634,8 +634,8 @@ function displayLevelDesignationMappings() {
     designationMap.forEach((data, desId) => {
         const row = tbody.insertRow();
         row.innerHTML = `
-            <td>${data.name}</td>
-            <td>${data.level}</td>
+            <td>${esc(data.name)}</td>
+            <td>${esc(data.level)}</td>
             <td>
                 <button onclick="editDesignationLevels('${desId}')">Edit</button>
                 <button onclick="deleteDesignationLevels('${desId}')">Delete</button>
@@ -657,13 +657,8 @@ async function deleteDesignationLevels(designationId) {
         showLoading('Deleting...');
         const mapping = levelDesignationMappings.find(m => m.designationIds && m.designationIds.some(d => d._id === designationId));
         if (!mapping) { hideLoading(); showError('Mapping not found'); return; }
-        const remainingDesignations = mapping.designationIds.filter(d => d._id.toString() !== designationId.toString());
-        let response;
-        if (remainingDesignations.length === 0) {
-            response = await apiDelete(API_ENDPOINTS.LEVEL_DESIGNATION_MAPPING + '/' + mapping._id, true);
-        } else {
-            response = await apiPost(API_ENDPOINTS.LEVEL_DESIGNATION_MAPPING, { levelId: mapping.levelId._id, designationIds: remainingDesignations.map(d => d._id) }, true);
-        }
+        // only this designation is taken off the level (a level shared by several said "Deleted" and kept it, or gave an error)
+        const response = await apiDelete(API_ENDPOINTS.LEVEL_DESIGNATION_MAPPING + '/' + mapping._id + '?designationId=' + designationId, true);
         hideLoading();
         if (response.success) { showSuccess('Deleted successfully!'); loadAllData(); }
         else showError(response.message || 'Failed to delete');
@@ -691,7 +686,7 @@ function setupStaffClassSection() {
         const label = document.createElement('label');
         label.innerHTML = `
             <input type="checkbox" name="sc-class" value="${cls._id}" onchange="updateClassSubjectsPreview()">
-            ${formatClassName(cls)}
+            ${esc(formatClassName(cls))}
         `;
         wrapper.appendChild(label);
         classesContainer.appendChild(wrapper);
@@ -736,14 +731,14 @@ function updateClassSubjectsPreview() {
 
         if (!classMapping || !classMapping.subjectIds || classMapping.subjectIds.length === 0) {
             classSection.innerHTML = `
-                <strong style="color:var(--gray-700);">📚 ${formatClassName(cls)}:</strong>
+                <strong style="color:var(--gray-700);">📚 ${esc(formatClassName(cls))}:</strong>
                 <span style="color:var(--warning-600);margin-left:var(--space-2);">⚠️ No subjects assigned to this class yet</span>
             `;
         } else {
             const subjectNames = classMapping.subjectIds.map(s => s?.subjectName || 'Unnamed').join(', ');
             classSection.innerHTML = `
-                <strong style="color:var(--gray-700);">📚 ${formatClassName(cls)}:</strong>
-                <span style="color:var(--primary-700);margin-left:var(--space-2);">${subjectNames}</span>
+                <strong style="color:var(--gray-700);">📚 ${esc(formatClassName(cls))}:</strong>
+                <span style="color:var(--primary-700);margin-left:var(--space-2);">${esc(subjectNames)}</span>
             `;
         }
         subjectsList.appendChild(classSection);
@@ -835,9 +830,9 @@ function displayStaffClassMappings() {
         const designationName = safeGet(mapping, 'designationId.name', '-');
         const classes = (mapping.assignedClasses || []).map(c => formatClassName(c)).join(', ') || 'None';
         row.innerHTML = `
-            <td>${staffName}</td>
-            <td>${designationName}</td>
-            <td>${classes}</td>
+            <td>${esc(staffName)}</td>
+            <td>${esc(designationName)}</td>
+            <td>${esc(classes)}</td>
             <td>${mapping._id ? `<button onclick="editStaffClassMapping('${mapping._id}')">Edit</button> <button onclick="deleteStaffClassMapping('${mapping._id}')">Delete</button>` : ''}</td>`;
     });
 }
@@ -876,7 +871,7 @@ function setupClassSubjectSection() {
     subjectsData.forEach(subject => {
         if (!subject || !subject._id) return;
         const label = document.createElement('label');
-        label.innerHTML = `<input type="checkbox" name="cs-subject" value="${subject._id}"> ${subject.subjectName || 'Unnamed'}`;
+        label.innerHTML = `<input type="checkbox" name="cs-subject" value="${subject._id}"> ${esc(subject.subjectName || 'Unnamed')}`;
         subjectsContainer.appendChild(label);
         subjectsContainer.appendChild(document.createElement('br'));
     });
@@ -920,8 +915,8 @@ function displayClassSubjectMappings() {
         const subjects = (mapping.subjectIds || []).map(s => s?.subjectName || 'Unnamed').join(', ') || 'None';
         const classId = safeGet(mapping, 'classId._id');
         row.innerHTML = `
-            <td>${className}</td>
-            <td>${subjects}</td>
+            <td>${esc(className)}</td>
+            <td>${esc(subjects)}</td>
             <td>${classId ? `<button onclick="editClassSubjectMapping('${classId}')">Edit</button>` : ''}</td>`;
     });
 }
@@ -941,7 +936,7 @@ function setupTeacherSubjectSection() {
     populateDropdown(teacherSelect, staffData, '_id', 'name');
 
     // ✅ Auto-load existing assignments when teacher is selected
-    teacherSelect.addEventListener('change', onTeacherSelected);
+    teacherSelect.onchange = onTeacherSelected;   // (this runs again after every save: addEventListener added one more each time)
 
     const designationSelect = document.getElementById('ts-designation');
     populateDropdown(designationSelect, designationsData, '_id', 'name');
@@ -955,7 +950,7 @@ function setupTeacherSubjectSection() {
         const label = document.createElement('label');
         label.innerHTML = `
             <input type="checkbox" name="ts-class" value="${cls._id}" onchange="handleTeacherClassSelection()">
-            ${formatClassName(cls)}
+            ${esc(formatClassName(cls))}
         `;
         classContainer.appendChild(label);
     });
@@ -1014,10 +1009,10 @@ function onTeacherSelected() {
             banner.innerHTML = `
                 <div style="background:linear-gradient(135deg,#dbeafe,#ede9fe);border:2px solid #6366f1;border-radius:var(--radius-xl);padding:var(--space-5) var(--space-6);margin-bottom:var(--space-6);">
                     <strong style="color:#3730a3;font-size:var(--text-base);display:block;margin-bottom:var(--space-2);">
-                        ℹ️ ${teacherName} already has assignments
+                        ℹ️ ${esc(teacherName)} already has assignments
                     </strong>
                     <p style="color:#4338ca;font-size:var(--text-sm);margin:0;line-height:1.6;">
-                        Currently assigned to: <strong>${classNames || 'some classes'}</strong><br>
+                        Currently assigned to: <strong>${esc(classNames || 'some classes')}</strong><br>
                         Their existing classes and subjects are pre-checked below. 
                         <strong>You can add more classes or subjects</strong> — existing ones will not be disturbed.
                     </p>
@@ -1080,7 +1075,7 @@ function handleTeacherClassSelection() {
             const label = document.createElement('label');
             label.innerHTML = `
                 <input type="checkbox" name="ts-subject" value="${subject._id}" data-class-id="${classId}" ${isChecked ? 'checked' : ''}>
-                ${subject.subjectName || 'Unnamed'}
+                ${esc(subject.subjectName || 'Unnamed')}
                 ${isChecked ? '<span style="font-size:0.75em;color:var(--primary-600);margin-left:4px;">(already assigned)</span>' : ''}
             `;
             subjectsCheckboxes.appendChild(label);
@@ -1264,10 +1259,10 @@ function displayTeacherSubjectMappings() {
     grouped.forEach(data => {
         const row = tbody.insertRow();
         row.innerHTML = `
-            <td>${data.teacherName}</td>
-            <td>${data.designationName}</td>
-            <td>${data.classes.join(', ')}</td>
-            <td>${data.subjects.join(', ')}</td>
+            <td>${esc(data.teacherName)}</td>
+            <td>${esc(data.designationName)}</td>
+            <td>${esc(data.classes.join(', '))}</td>
+            <td>${esc(data.subjects.join(', '))}</td>
             <td>
                 <button onclick="editTeacherSubjectMapping('${data.firstMappingId}')">Edit</button>
                 <button onclick="deleteAllTeacherMappings('${data.teacherId}')">Delete</button>
@@ -1316,7 +1311,7 @@ function showAlreadyAssignedPopup(staffName, section) {
             <div style="font-size:56px;margin-bottom:var(--space-4);">⚠️</div>
             <h3 style="font-size:var(--text-xl);font-weight:800;color:var(--gray-900);margin-bottom:var(--space-3);">Already Assigned!</h3>
             <p style="color:var(--gray-600);font-size:var(--text-base);margin-bottom:var(--space-6);line-height:1.6;">
-                <strong>${staffName}</strong> already has a Section 3 assignment.<br>
+                <strong>${esc(staffName)}</strong> already has a Section 3 assignment.<br>
                 Please use the <strong>Edit</strong> button in the table below to update their details.
             </p>
             <div style="display:flex;gap:var(--space-3);justify-content:center;">

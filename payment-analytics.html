@@ -9,6 +9,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="js/config-v2.js"></script>
+<script src="js/module-lock.js"></script>
 <script src="js/api.js"></script>
 <style>
 :root{
@@ -187,20 +188,12 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:#f1f5f9;color:var(--t
 const API_ANALYTICS = `${API_BASE_URL}/fee/analytics/payments`;
 
 // ── Session helper ────────────────────────────────────────────────────────────
-function currentSession(){
-  const d = new Date(), y = d.getFullYear(), m = d.getMonth()+1;
-  return m >= 4 ? `${y}-${String(y+1).slice(-2)}` : `${y-1}-${String(y).slice(-2)}`;
-}
-function buildSessions(){
-  const cur  = currentSession();
-  const py   = parseInt(cur.split('-')[0]);
-  const prev = `${py-1}-${String(py).slice(-2)}`;
-  const sel  = document.getElementById('sessionSelect');
-  [cur, prev].forEach(s => {
-    const o = document.createElement('option');
-    o.value = s; o.textContent = s;
-    sel.appendChild(o);
-  });
+// the school's own sessions (they change with the switch on the New Session page, not with the calendar)
+async function buildSessions(){
+  const sel = document.getElementById('sessionSelect');
+  const res = await apiGet(`${API_BASE_URL}/sessions`, true);
+  const list = ((res.data && res.data.sessions) || []).filter(x => x.position !== 'next' || x.prepared !== false);
+  sel.innerHTML = list.map(x => `<option value="${escHtml(x.session)}"${x.position === 'current' ? ' selected' : ''}>${escHtml(x.label || x.session)}</option>`).join('');
 }
 
 // ── Toast ─────────────────────────────────────────────────────────────────────
@@ -234,7 +227,7 @@ async function loadAnalytics(){
     if(!res.success) throw new Error(res.message || 'Failed to load');
     render(res.data, session);
   } catch(e){
-    main.innerHTML = `<div class="pa-error"><p style="font-size:15px;font-weight:800;margin-bottom:6px">Failed to load analytics</p><p style="font-size:13px">${e.message}</p><button onclick="loadAnalytics()" style="margin-top:14px;background:#ef4444;color:#fff;border:none;border-radius:8px;padding:8px 18px;font-family:inherit;font-weight:800;cursor:pointer">Retry</button></div>`;
+    main.innerHTML = `<div class="pa-error"><p style="font-size:15px;font-weight:800;margin-bottom:6px">Failed to load analytics</p><p style="font-size:13px">${escHtml(e.message)}</p><button onclick="loadAnalytics()" style="margin-top:14px;background:#ef4444;color:#fff;border:none;border-radius:8px;padding:8px 18px;font-family:inherit;font-weight:800;cursor:pointer">Retry</button></div>`;
   }
 }
 
@@ -246,9 +239,12 @@ function render(data, session){
   const totalAmt    = summary.totalCollected || 0;
   const onlineAmt   = summary.online?.amount || 0;
   const cashAmt     = summary.cash?.amount   || 0;
+  const otherAmt    = summary.other?.amount  || 0;      // UPI, cheque, bank transfer at the school's desk
+  const otherCount  = summary.other?.count   || 0;
   const onlineCount = summary.online?.count  || 0;
   const cashCount   = summary.cash?.count    || 0;
   const onlinePct   = summary.onlinePercent  || 0;
+  const pct = n => totalAmt > 0 ? Math.round(n / totalAmt * 100) : 0;
 
   main.innerHTML = `
     <!-- SUMMARY CARDS -->
@@ -271,15 +267,15 @@ function render(data, session){
       </div>
       <div class="pa-stat-card" style="--card-color:linear-gradient(135deg,#10b981,#059669);animation-delay:.15s">
         <div class="pa-stat-icon" style="background:#f0fdf4">🏦</div>
-        <div class="pa-stat-label">Cash Payments</div>
-        <div class="pa-stat-value">${fmtRs(cashAmt)}</div>
-        <div class="pa-stat-sub">${cashCount} transactions</div>
+        <div class="pa-stat-label">Paid at the school</div>
+        <div class="pa-stat-value">${fmtRs(cashAmt + otherAmt)}</div>
+        <div class="pa-stat-sub">Cash ${fmtRs(cashAmt)} · UPI, cheque, bank ${fmtRs(otherAmt)}</div>
       </div>
       <div class="pa-stat-card" style="--card-color:linear-gradient(135deg,#f59e0b,#ea580c);animation-delay:.2s">
         <div class="pa-stat-icon" style="background:#fffbeb">🧾</div>
         <div class="pa-stat-label">Total Transactions</div>
-        <div class="pa-stat-value">${(onlineCount + cashCount).toLocaleString()}</div>
-        <div class="pa-stat-sub">Online + Cash combined</div>
+        <div class="pa-stat-value">${(onlineCount + cashCount + otherCount).toLocaleString('en-IN')}</div>
+        <div class="pa-stat-sub">In the app and at the school</div>
       </div>
     </div>
 
@@ -288,7 +284,7 @@ function render(data, session){
       <!-- Donut -->
       <div class="pa-chart-card">
         <h3>Collection Split</h3>
-        <p>Online vs cash breakdown</p>
+        <p>Parent app, cash, and UPI / cheque / bank at the school</p>
         <div class="pa-chart-wrap" style="max-height:200px;display:flex;justify-content:center">
           <canvas id="donutCanvas" style="max-height:200px"></canvas>
         </div>
@@ -303,7 +299,13 @@ function render(data, session){
             <div class="pa-legend-dot" style="background:#10b981"></div>
             <span class="pa-legend-label">Cash</span>
             <span class="pa-legend-amount">${fmtRs(cashAmt)}</span>
-            <span class="pa-legend-pct">${100-onlinePct}%</span>
+            <span class="pa-legend-pct">${pct(cashAmt)}%</span>
+          </div>
+          <div class="pa-legend-row">
+            <div class="pa-legend-dot" style="background:#f59e0b"></div>
+            <span class="pa-legend-label">UPI, cheque, bank</span>
+            <span class="pa-legend-amount">${fmtRs(otherAmt)}</span>
+            <span class="pa-legend-pct">${pct(otherAmt)}%</span>
           </div>
         </div>
       </div>
@@ -311,7 +313,7 @@ function render(data, session){
       <!-- Bar chart -->
       <div class="pa-chart-card">
         <h3>Monthly Collection Trend</h3>
-        <p>Last 6 months — online vs cash</p>
+        <p>Last 6 months</p>
         <div class="pa-chart-wrap">
           <canvas id="barCanvas" style="max-height:240px"></canvas>
         </div>
@@ -332,10 +334,10 @@ function render(data, session){
   donutChart = new Chart(dCtx, {
     type: 'doughnut',
     data: {
-      labels: ['Online','Cash'],
+      labels: ['Online','Cash','UPI, cheque, bank'],
       datasets:[{
-        data: [onlineAmt || 0, cashAmt || 0],
-        backgroundColor:['#6366f1','#10b981'],
+        data: [onlineAmt, cashAmt, otherAmt],
+        backgroundColor:['#6366f1','#10b981','#f59e0b'],
         borderWidth: 0,
         hoverOffset: 6,
       }]
@@ -361,9 +363,10 @@ function render(data, session){
   const trendMap = {};
   (monthlyTrend || []).forEach(row => {
     const key = `${row._id.year}-${String(row._id.month).padStart(2,'0')}`;   // zero-padded so Oct-Dec sort after Sep
-    if(!trendMap[key]) trendMap[key] = { label: `${MONTH_NAMES[row._id.month-1]} ${String(row._id.year).slice(-2)}`, online:0, cash:0 };
+    if(!trendMap[key]) trendMap[key] = { label: `${MONTH_NAMES[row._id.month-1]} ${String(row._id.year).slice(-2)}`, online:0, cash:0, other:0 };
     if(row._id.source==='online') trendMap[key].online += row.amount;
-    else trendMap[key].cash += row.amount;
+    else if(row._id.source==='cash') trendMap[key].cash += row.amount;
+    else trendMap[key].other += row.amount;
   });
 
   // If no trend data, show placeholder
@@ -371,6 +374,7 @@ function render(data, session){
   const trendLabels = trendKeys.length ? trendKeys.map(k=>trendMap[k].label) : ['No data'];
   const trendOnline = trendKeys.length ? trendKeys.map(k=>trendMap[k].online) : [0];
   const trendCash   = trendKeys.length ? trendKeys.map(k=>trendMap[k].cash) : [0];
+  const trendOther  = trendKeys.length ? trendKeys.map(k=>trendMap[k].other) : [0];
 
   const bCtx = document.getElementById('barCanvas').getContext('2d');
   barChart = new Chart(bCtx, {
@@ -380,6 +384,7 @@ function render(data, session){
       datasets:[
         { label:'Online', data:trendOnline, backgroundColor:'#6366f1', borderRadius:5, borderSkipped:false },
         { label:'Cash',   data:trendCash,   backgroundColor:'#10b981', borderRadius:5, borderSkipped:false },
+        { label:'UPI, cheque, bank', data:trendOther, backgroundColor:'#f59e0b', borderRadius:5, borderSkipped:false },
       ]
     },
     options:{
@@ -437,8 +442,9 @@ function render(data, session){
 function escHtml(s){ const d=document.createElement('div'); d.textContent=s||''; return d.innerHTML; }
 
 // ── Init ──────────────────────────────────────────────────────────────────────
-buildSessions();
-loadAnalytics();
+buildSessions().then(loadAnalytics).catch(e => {
+  document.getElementById('mainContent').innerHTML = `<div class="pa-error"><p style="font-size:15px;font-weight:800">${escHtml(e.message)}</p></div>`;
+});
 </script>
 </body>
 </html>

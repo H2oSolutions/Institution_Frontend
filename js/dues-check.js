@@ -1,7 +1,7 @@
 // js/dues-check.js — before ID cards (and later a TC): a popup when some of the students have fees
 // unpaid (this session till today + earlier sessions). The school can cancel or go ahead.
 //   HSDues.confirmBefore(studentIds, 'print the ID cards').then(function (go) { if (go) ... });
-// If the check cannot be done (no internet, old fee system, no fee module) it simply goes ahead.
+// If the check cannot be done (no internet, old fee system, no Fee Management, no permission) it simply goes ahead.
 (function () {
   'use strict';
 

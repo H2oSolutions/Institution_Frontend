@@ -93,7 +93,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand);b
 .cert .serial{font-size:9.5pt;color:#6b5a2e;text-align:center}
 /* TC / CC (A4 portrait) */
 .doc{width:210mm;min-height:296mm;padding:14mm 16mm}
-.doc .fr{border:2px solid #1e293b;padding:8mm 10mm;min-height:268mm;position:relative}
+.doc .fr{border:2px solid #1e293b;padding:8mm 10mm;min-height:268mm;position:relative;display:flex;flex-direction:column}
 .doc .head{display:flex;align-items:center;gap:6mm;border-bottom:2px solid #1e293b;padding-bottom:4mm}
 .doc .head img{height:22mm;width:22mm;object-fit:contain}
 .doc .head .s{flex:1;text-align:center}
@@ -108,9 +108,14 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand);b
 .doc td.v{font-weight:700}
 .doc .para{font-size:12.5pt;line-height:2;text-align:justify;margin-top:6mm}
 .doc .para b{border-bottom:1px solid #64748b}
-.doc .signs{position:absolute;left:10mm;right:10mm;bottom:10mm;display:flex;justify-content:space-between;font-size:10.5pt}
+/* the signatures stay at the bottom, below the text and with room to sign, however long the text is */
+.doc .signs{margin:auto 0 2mm;padding-top:15mm;display:flex;justify-content:space-between;font-size:10.5pt}
 .doc .signs div{width:48mm;text-align:center;border-top:1px solid #334155;padding-top:1.5mm;font-weight:700}
 .doc .date{margin-top:8mm;font-size:11pt}
+/* long names, addresses or remarks: closer rows, so that the certificate stays on one page (js: fit) */
+.doc.tight .head .school{font-size:18pt}.doc.tight .dtitle{margin:4mm auto 3mm}.doc.tight .nos{margin-bottom:2.5mm}
+.doc.tight table{font-size:10pt}.doc.tight td{padding:1.5mm 2mm}.doc.tight .para{line-height:1.7;margin-top:4mm}.doc.tight .date{margin-top:4mm}.doc.tight .signs{padding-top:13mm}
+.doc.tighter .head .school{font-size:16pt}.doc.tighter table{font-size:9.5pt}.doc.tighter td{padding:.8mm 2mm}.doc.tighter .para{font-size:11.5pt;line-height:1.5}
 .wm{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;font-size:60pt;font-weight:900;color:rgba(220,38,38,.13);transform:rotate(-24deg);letter-spacing:.1em}
 /* ───────── designs (picked per certificate; classic = the base styles above) ───────── */
 .cert .seal,.doc .crest{display:none}
@@ -145,7 +150,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand);b
 .doc.d-modern table tr:nth-child(odd) td{background:#f5f3ff}
 .doc.d-modern td{border-bottom:none}
 .doc.d-modern .para b{border-bottom-color:#7c3aed}
-.doc.d-modern .signs{left:0;right:0}
+.doc.d-modern .signs{margin-bottom:10mm}
 .doc.d-modern .signs div{border-top-color:#7c3aed}
 /* TC / CC: formal */
 .doc.d-formal .fr{border:5px double #111;font-family:Georgia,'Times New Roman',serif}
@@ -343,6 +348,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand);b
 <div id="print-area"></div>
 
 <script src="js/config-v2.js"></script>
+<script src="js/module-lock.js" data-module="activity"></script>
 <script src="js/api.js"></script>
 <script src="js/dues-check.js"></script>
 <script src="js/activity-management.js"></script>

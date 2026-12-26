@@ -101,10 +101,12 @@
 
   function onPrizeClass() {
     var cid = $('p-class').value;
-    if (!cid) { $('p-students').innerHTML = '<div class="empty">Choose a class</div>'; $('p-count').textContent = ''; return; }
+    if (!cid) { S.picks.p = {}; $('p-students').innerHTML = '<div class="empty">Choose a class</div>'; $('p-count').textContent = ''; return; }
     $('p-students').innerHTML = '<div class="empty">Loading…</div>';
-    loadStudents(cid).then(function (list) { renderPicks($('p-students'), list, 'p', $('p-count')); })
-      .catch(function (e) { $('p-students').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+    S.picks.p = {};
+    // only the class chosen now may fill the list, not a slow answer for the class before
+    loadStudents(cid).then(function (list) { if ($('p-class').value === cid) renderPicks($('p-students'), list, 'p', $('p-count')); })
+      .catch(function (e) { if ($('p-class').value === cid) $('p-students').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
   }
   function savePrize() {
     var ids = picked('p');
@@ -123,6 +125,7 @@
     var cid = $('p-filter').value;
     $('p-list-title').textContent = 'Prizes & achievements — ' + (S.meta ? S.meta.sessionLabel : '');
     return req('GET', API + '/achievements' + (cid ? '?classId=' + encodeURIComponent(cid) : '')).then(function (j) {
+      if ($('p-filter').value !== cid) return;
       var rows = j.data;
       if (!rows.length) { $('p-list').innerHTML = '<div class="empty">Nothing saved yet.</div>'; return; }
       $('p-list').innerHTML = '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Student</th><th>Event</th><th>Result</th><th>Date</th><th></th></tr></thead><tbody>' +
@@ -160,10 +163,11 @@
 
   function onCertClass() {
     var cid = $('c-class').value;
-    if (!cid) { $('c-students').innerHTML = '<div class="empty">Choose a class</div>'; $('c-count').textContent = ''; return; }
+    if (!cid) { S.picks.c = {}; $('c-students').innerHTML = '<div class="empty">Choose a class</div>'; $('c-count').textContent = ''; return; }
     $('c-students').innerHTML = '<div class="empty">Loading…</div>';
-    loadStudents(cid).then(function (list) { renderPicks($('c-students'), list, 'c', $('c-count')); })
-      .catch(function (e) { $('c-students').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+    S.picks.c = {};
+    loadStudents(cid).then(function (list) { if ($('c-class').value === cid) renderPicks($('c-students'), list, 'c', $('c-count')); })
+      .catch(function (e) { if ($('c-class').value === cid) $('c-students').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
   }
   function issueCerts() {
     var ids = picked('c'), type = $('c-type').value;
@@ -182,7 +186,9 @@
     var cid = $(pre + '-class').value, inactive = $(pre + '-inactive').checked;
     $(pre + '-form').hidden = true;
     if (!cid) { $(pre + '-student').innerHTML = '<option value="">Choose a class first</option>'; return; }
+    $(pre + '-student').innerHTML = '<option value="">Loading…</option>';
     loadStudents(cid, inactive).then(function (list) {
+      if ($(pre + '-class').value !== cid || $(pre + '-inactive').checked !== inactive) return;
       $(pre + '-student').innerHTML = '<option value="">Choose the student</option>' + list.map(function (s) {
         return '<option value="' + s.studentId + '">' + esc(s.name) + ' (S/O ' + esc(s.fatherName || '-') + ')' + (s.isActive ? '' : ' — left') + '</option>';
       }).join('');
@@ -251,7 +257,9 @@
     var q = [];
     if ($('r-type').value) q.push('type=' + $('r-type').value);
     if ($('r-search').value.trim()) q.push('search=' + encodeURIComponent($('r-search').value.trim()));
+    var mine = S.regNo = (S.regNo || 0) + 1;      // typing a search: only the last one may fill the list
     return req('GET', API + '/certificates' + (q.length ? '?' + q.join('&') : '')).then(function (j) {
+      if (mine !== S.regNo) return;
       var rows = j.data;
       if (!rows.length) { $('r-list').innerHTML = '<div class="empty">Nothing issued yet.</div>'; return; }
       $('r-list').innerHTML = '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Number</th><th>Certificate</th><th>Student</th><th>Issued</th><th></th></tr></thead><tbody>' +
@@ -334,32 +342,65 @@
       ['Whether qualified for promotion to higher class', d.promotedTo], ['Fees paid up to', d.feesPaidUpTo],
       ['Date of leaving the school', day(d.leavingDate)], ['Reason for leaving', d.reason], ['General conduct', d.conduct], ['Any other remarks', d.remarks],
     ];
-    return '<div class="pg doc d-' + esc(d.design || 'classic') + '"><div class="fr"><div class="crest">' + esc(initials(schoolHead(c).name)) + '</div>' + docHead('TRANSFER CERTIFICATE' + (d.duplicate ? ' (DUPLICATE)' : ''), c) +
+    return '<div class="pg doc d-' + esc(d.design || 'classic') + '"><div class="fr"><div class="cont"><div class="crest">' + esc(initials(schoolHead(c).name)) + '</div>' + docHead('TRANSFER CERTIFICATE' + (d.duplicate ? ' (DUPLICATE)' : ''), c) +
       '<div class="nos"><span>TC No.: <b>' + esc(c.serialNo) + '</b></span><span>Admission No.: <b>' + esc(d.admissionNo || '-') + '</b></span></div>' +
       '<table>' + rows.map(function (r, i) { return '<tr><td class="n">' + (i + 1) + '.</td><td class="k">' + r[0] + '</td><td class="v">' + esc(r[1] || '—') + '</td></tr>'; }).join('') + '</table>' +
-      '<div class="date">Date of issue: <b>' + day(c.issuedAt) + '</b></div>' +
+      '<div class="date">Date of issue: <b>' + day(c.issuedAt) + '</b></div></div>' +
       '<div class="signs"><div>' + esc(SG[0]) + '</div><div>' + esc(SG[1]) + '</div><div>' + esc(SG[2]) + '<br><span style="font-weight:500;font-size:9pt">(with seal)</span></div></div>' +
       (c.status === 'cancelled' ? '<div class="wm">CANCELLED</div>' : d.duplicate ? '<div class="wm" style="color:rgba(30,41,59,.08)">DUPLICATE</div>' : '') + '</div></div>';
   }
   function ccPage(c) {
     var d = c.details || {}, H = schoolHead(c), SG = signsOf(c, 'cc');
-    return '<div class="pg doc d-' + esc(d.design || 'classic') + '"><div class="fr"><div class="crest">' + esc(initials(H.name)) + '</div>' + docHead('CHARACTER CERTIFICATE', c) +
+    return '<div class="pg doc d-' + esc(d.design || 'classic') + '"><div class="fr"><div class="cont"><div class="crest">' + esc(initials(H.name)) + '</div>' + docHead('CHARACTER CERTIFICATE', c) +
       '<div class="nos"><span>CC No.: <b>' + esc(c.serialNo) + '</b></span><span>Admission No.: <b>' + esc(d.admissionNo || '-') + '</b></span></div>' +
       '<div class="para">This is to certify that <b>' + esc(d.name) + '</b>, son / daughter of <b>' + esc(d.fatherName || '-') + '</b>, ' +
       'was a bonafide student of <b>' + esc(H.name) + '</b>' + (d.className ? ' in class <b>' + esc(d.className) + '</b>' : '') + (d.period ? ' during the session <b>' + esc(d.period) + '</b>' : '') + '.</div>' +
       '<div class="para">To the best of our knowledge, the student\'s conduct and character during this period were <b>' + esc(d.conduct || 'Good') + '</b>.' +
       (d.remarks ? ' ' + esc(d.remarks) + '.' : '') + '</div>' +
       '<div class="para">We wish the student every success in life.</div>' +
-      '<div class="date">Date of issue: <b>' + day(c.issuedAt) + '</b></div>' +
+      '<div class="date">Date of issue: <b>' + day(c.issuedAt) + '</b></div></div>' +
       '<div class="signs"><div>' + esc(SG[0]) + '</div><div style="border:none"></div><div>' + esc(SG[1]) + '<br><span style="font-weight:500;font-size:9pt">(with seal)</span></div></div>' +
       (c.status === 'cancelled' ? '<div class="wm">CANCELLED</div>' : '') + '</div></div>';
+  }
+  // Long names, addresses or remarks: a TC / CC stays on one page, and the gold seal never covers the text.
+  function fit(root) {
+    var each = function (sel, f) { Array.prototype.forEach.call(root.querySelectorAll(sel), f); };
+    each('.doc', function (g) {
+      ['', 'tight', 'tight tighter'].some(function (c) {
+        g.classList.remove('tight', 'tighter');
+        c.split(' ').forEach(function (x) { if (x) g.classList.add(x); });
+        return g.offsetHeight <= 1122;            // A4: 297 mm
+      });
+    });
+    // the seal sits in the middle of the free space between the text and the signatures, smaller if that is narrow
+    each('.cert .seal', function (seal) {
+      seal.style.cssText = '';
+      if (!seal.offsetHeight) return;               // only the royal design has one
+      var pg = seal.closest('.cert'), fr = pg.querySelector('.fr');
+      var k = pg.getBoundingClientRect().width / pg.offsetWidth;      // the previews are scaled down
+      var from = pg.querySelector('.body').getBoundingClientRect().bottom, to = pg.querySelector('.foot').getBoundingClientRect().top;
+      var gap = (to - from) / k, size = Math.min(1, (gap - 8) / (seal.offsetHeight + 17));     // 17: its golden ring
+      if (size < 0.5) { seal.style.visibility = 'hidden'; return; }
+      seal.style.bottom = 'auto';
+      seal.style.top = Math.round((from - fr.getBoundingClientRect().top) / k - fr.clientTop + (gap - seal.offsetHeight) / 2) + 'px';
+      seal.style.transform = 'translateX(-50%) scale(' + size.toFixed(2) + ')';
+    });
   }
   function printDocs(list) {
     if (!list || !list.length) return;
     var landscape = list[0].type !== 'tc' && list[0].type !== 'cc';
     $('print-area').innerHTML = '<style>@page{size:A4 ' + (landscape ? 'landscape' : 'portrait') + ';margin:0}</style>' +
       list.map(function (c) { return c.type === 'tc' ? tcPage(c) : c.type === 'cc' ? ccPage(c) : certPage(c); }).join('');
-    setTimeout(function () { window.print(); }, 250);
+    var measure = function () {      // laid out outside the screen for a moment, because #print-area only shows on paper
+      var A = $('print-area'); A.style.cssText = 'display:block;position:absolute;left:-20000px;top:0;visibility:hidden';
+      fit(A); A.style.cssText = '';
+    };
+    // the print window opens when the logo is really there (at most 5 seconds)
+    var imgs = Array.prototype.slice.call($('print-area').querySelectorAll('img'));
+    var loaded = Promise.all(imgs.map(function (i) { return i.complete ? null : new Promise(function (ok) { i.onload = i.onerror = ok; }); }));
+    var fonts = document.fonts && document.fonts.ready;
+    Promise.race([Promise.all([loaded, fonts]), new Promise(function (ok) { setTimeout(ok, 5000); })])
+      .then(function () { measure(); setTimeout(function () { window.print(); }, 150); });
   }
   window.HSActivity = { printDocs: printDocs };   // for checks
 
@@ -381,6 +422,7 @@
       return '<div class="dz' + (S.design[group] === key ? ' on' : '') + '" data-design="' + key + '"><div class="mini" style="width:' + w + 'px;height:' + Math.round(ph * k) + 'px">' +
         '<div style="transform:scale(' + k + ');width:' + pw + 'px">' + html + '</div></div>' + names[key] + '</div>';
     }).join('');
+    fit(box);
     Array.prototype.forEach.call(box.querySelectorAll('.dz'), function (el) {
       el.onclick = function () {
         setDesign(group, el.getAttribute('data-design'));
@@ -421,6 +463,7 @@
     var c2 = sample('tc', S.design.tc); c2.details.school = school; c2.details.signs = f.signs.tc;
     var c3 = sample('cc', S.design.cc); c3.details.school = school; c3.details.signs = f.signs.cc;
     box.innerHTML = mk('Certificate', f.signs.cert, 300, 1123, 794, certPage(c1)) + mk('TC', f.signs.tc, 200, 794, 1123, tcPage(c2)) + mk('CC', f.signs.cc, 200, 794, 1123, ccPage(c3));
+    fit(box);
   }
   function loadSettings() {
     return req('GET', API + '/settings').then(function (j) { S.settings = j.data; fillSettings(j.data); }).catch(function (e) { toast(e.message, true); });
@@ -443,6 +486,7 @@
   function showTab(name) {
     Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (t) { t.classList.toggle('on', t.getAttribute('data-tab') === name); });
     ['prizes', 'certs', 'tc', 'cc', 'register', 'settings'].forEach(function (n) { $('tab-' + n).hidden = n !== name; });
+    fit($('tab-' + name));
     if (name === 'register') loadRegister();
     if (name === 'prizes') loadPrizes();
     if (name === 'settings') loadSettings();

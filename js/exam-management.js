@@ -7,7 +7,8 @@ var students = [];
 var selected = {};
 var currentClassName = '';
 var schoolLogoUrl = null;
-window.currentSession = '2026-27';
+window.currentSession = '';        // the session whose exams are open (chosen at the top of the page)
+var schoolSession = '';             // the session the school works in now
 var globalSetups = [];
 var currentGridSetup = null;
 var currentEditSetupId = null;
@@ -33,6 +34,7 @@ var defaultScale = [
   enforceStaffPermissions();
   
   loadHeader(); 
+  loadSessions();
   loadClasses(); 
   loadGradingScale();
   
@@ -42,7 +44,42 @@ var defaultScale = [
   });
   
   document.addEventListener('keydown', handleGridArrowKeys);
+  // marks typed in the last seconds are not in the cloud yet
+  window.addEventListener('beforeunload', function(e){ if (changedCells().length) { silentSaveMarks().catch(function(){}); e.preventDefault(); e.returnValue = ''; } });
 })();
+
+/* The session: the current one, and every earlier one that has exams. It was written into this file
+   ("2026-27"), so after a new session started the page went on working in the old one. */
+var sessionReady;
+function loadSessions() {
+  sessionReady = apiGet(API_BASE_URL + '/marks/sessions', true).then(function(res){
+    var d = res.data || {};
+    schoolSession = d.current || '';
+    window.currentSession = schoolSession;
+    setVal('rc-session-text', window.currentSession);
+    var sel = document.getElementById('exam-session');
+    if (sel) {
+      sel.innerHTML = (d.sessions || []).map(function(x){ return '<option value="' + escAttr(x.session) + '">' + escH(x.label) + (x.isCurrent ? ' (now)' : '') + '</option>'; }).join('');
+      sel.value = schoolSession;
+      sel.style.display = (d.sessions || []).length > 1 ? '' : 'none';   // nothing to choose yet
+    }
+    refreshActiveSubTab();
+  }).catch(function(e){ toast('Could not load the session: ' + e.message, 'err'); });
+  return sessionReady;
+}
+async function changeSession(sel) {
+  if (changedCells().length) { try { await silentSaveMarks(); } catch (e) { sel.value = window.currentSession; return toast('Save the marks first', 'err'); } }
+  window.currentSession = sel.value;
+  setVal('rc-session-text', window.currentSession);
+  // what is on the screen belongs to the other session
+  currentGridSetup = null; window.activeGridMeta = null; currentTabuData = null;
+  document.getElementById('marks-tbody').innerHTML = '';
+  document.getElementById('marks-grid-panel').style.display = 'none';
+  document.getElementById('tabu-grid-panel').style.display = 'none';
+  resetSetupForm();
+  refreshActiveSubTab();
+  toast('Showing ' + sel.options[sel.selectedIndex].text, 'success');
+}
 
 function goDashboard(){ window.location.href = 'dashboard.html'; }
 
@@ -159,6 +196,8 @@ function addGradeRule() {
 
     if (isNaN(min) || isNaN(max) || !grade) return toast('Min %, Max %, and Grade are required', 'err');
     if (min > max) return toast('Min % cannot be greater than Max %', 'err');
+    if (min < 0 || max > 100) return toast('Use percentages from 0 to 100', 'err');
+    if (gradingScale.some(g => min <= g.max && max >= g.min)) return toast('This range is already covered by another grade', 'err');
 
     gradingScale.push({ min, max, grade, remark });
     saveGradingScale();
@@ -176,21 +215,58 @@ function saveGradingScale() {
     renderGradingScale(); 
     apiPost(API_BASE_URL + '/exam-schedules/grading-scale/settings', { scale: gradingScale }, true)
       .then(res => toast('Grading scale synced to cloud ☁️', 'success'))
-      .catch(e => toast('Failed to sync grading scale', 'err'));
+      .catch(e => { toast(e.message || 'Failed to sync grading scale', 'err'); loadGradingScale(); });
 }
 
+// The grade is the highest band whose "from" percentage is reached. (Bands are whole numbers, 81-90 and 91-100:
+// 90.4 % was in neither of them and got no grade at all.)
 function getGradeInfo(total, outOf) {
-  if (outOf === 0) return {g: ''};
+  if (!outOf) return {g: ''};
   const perc = (total / outOf) * 100;
-  let assignedGrade = '-';
-  
-  const scale = gradingScale.length ? gradingScale : defaultScale;
-  for (let i = 0; i < scale.length; i++) {
-      if (perc >= scale[i].min && perc <= scale[i].max) { assignedGrade = scale[i].grade; break; }
-  }
-  if (assignedGrade === '-' && perc > 100 && scale.length) assignedGrade = scale[0].grade; 
-  return {g: assignedGrade, p: perc};
+  const scale = (gradingScale.length ? gradingScale : defaultScale).slice().sort((a, b) => b.min - a.min);
+  const band = scale.find(b => perc >= b.min - 1e-9);
+  return {g: band ? band.grade : '-', p: perc};
 }
+
+const round2 = n => Math.round(n * 100) / 100;
+
+/* ONE place that works out marks, for the tabulation and all six report cards.
+   A mark that was never entered stays EMPTY and is not counted (it was printed as 0, and the student lost
+   those marks). Absent (AB) and medical (M) count as 0 of the highest marks; NA is left out completely. */
+function termScore(item, setup, sub) {
+  const data = ((item.subjects || {})[sub] || {})[setup._id] || {};
+  const out = { cells: {}, total: 0, max: 0, empty: 0, na: 0, numbers: 0, away: 0 };
+  setup.assessments.forEach(a => {
+    const m = data[a.name], max = getSubMax(a, sub), c = { text: '', value: 0, max: max, special: max !== a.maxMarks };
+    if (m && m.status === 'na') { c.text = 'NA'; c.max = 0; out.na++; }
+    else if (m && (m.status === 'absent' || m.status === 'medical')) { c.text = m.status === 'absent' ? 'AB' : 'M'; out.away++; }
+    else if (m && m.obtained !== null && m.obtained !== undefined && m.obtained !== '') { c.value = Number(m.obtained); c.text = String(c.value); out.numbers++; }
+    else { if (max > 0) out.empty++; c.max = 0; }
+    out.total = round2(out.total + c.value);
+    out.max = round2(out.max + c.max);
+    out.cells[a.name] = c;
+  });
+  const any = out.numbers + out.away;
+  // what is printed as the total: a number (0 too), AB when nothing but absent, NA, or nothing
+  out.show = out.numbers ? String(out.total) : out.away ? 'AB' : out.na && !out.empty ? 'NA' : '';
+  out.grade = any ? getGradeInfo(out.total, out.max).g : '';
+  return out;
+}
+/** Several subjects and terms together. */
+function grandOf(item, subs, setups) {
+  const out = { total: 0, max: 0, numbers: 0, away: 0, empty: 0, na: 0 };
+  subs.forEach(sub => setups.forEach(st => {
+    const t = termScore(item, st, sub);
+    ['numbers', 'away', 'empty', 'na'].forEach(k => { out[k] += t[k]; });
+    out.total = round2(out.total + t.total); out.max = round2(out.max + t.max);
+  }));
+  const any = out.numbers + out.away;
+  out.show = out.numbers ? String(out.total) : out.away ? 'AB' : out.na && !out.empty ? 'NA' : '';
+  out.perc = out.max > 0 ? ((out.total / out.max) * 100).toFixed(1) : '0';
+  out.grade = any ? getGradeInfo(out.total, out.max).g : '';
+  return out;
+}
+const byDate = setups => setups.slice().sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
 
 /* =========================================================================
    TAB AUTO-REFRESH LOGIC
@@ -242,7 +318,7 @@ function loadClasses() {
     
     if(document.getElementById('clone-class-container')) document.getElementById('clone-class-container').innerHTML = cloneClassHtml;
     if(document.getElementById('rc-class-container')) document.getElementById('rc-class-container').innerHTML = rcClassHtml;
-  });
+  }).catch(e => toast('Could not load the classes: ' + e.message, 'err'));
 }
 
 function toggleCloneClasses() {
@@ -314,7 +390,6 @@ function loadHeader(){
     var code = d.institutionCode || localStorage.getItem('institutionCode') || 'default';
     hdrKey = HDR_BASE + ':' + code;
     
-    if (d.currentAcademicYear) { window.currentSession = d.currentAcademicYear; var sessionInput = document.getElementById('rc-session-text'); if (sessionInput) sessionInput.value = window.currentSession; }
     
     var saved = readSaved();
     setVal('sch-name', d.name || saved.name || ''); setVal('sch-addr', d.address ? composeAddress(d.address) : (saved.addr || ''));
@@ -388,7 +463,7 @@ function buildAndPrintAdmit(list){
 /* =========================================================================
    EXAM SETUP LOGIC
    ========================================================================= */
-function addSetupColumn(name = '', max = '', overridesStr = '{}') {
+function addSetupColumn(name = '', max = '', overridesStr = '{}', id = '') {
   const container = document.getElementById('s-cols-container'); 
   const div = document.createElement('div'); 
   div.className = 'grid2 setup-col-row'; 
@@ -403,6 +478,7 @@ function addSetupColumn(name = '', max = '', overridesStr = '{}') {
         <button class="btn-ghost" style="width:40%; padding:0; ${btnStyle} border-color:var(--gold);" title="Subject Overrides" onclick="openOverrideModal(this)">${btnText}</button>
         <button class="btn-ghost" style="width:20%; padding:0; color:var(--danger); border-color:rgba(239,68,68,0.5);" onclick="this.parentElement.parentElement.remove();">✕</button>
         <input type="hidden" class="c-overrides" value="${escAttr(overridesStr)}">
+        <input type="hidden" class="c-id" value="${escAttr(id)}">
     </div>`;
   container.appendChild(div);
 }
@@ -491,7 +567,8 @@ function saveExamSetup() {
       const name = r.querySelector('.c-name').value.trim(); 
       const max = Number(r.querySelector('.c-max').value); 
       const overrides = JSON.parse(r.querySelector('.c-overrides').value || '{}');
-      if (name && max > 0) assessments.push({ name, maxMarks: max, overrides }); 
+      const was = r.querySelector('.c-id').value;
+      if (name && max > 0) assessments.push({ ...(was ? { _id: was } : {}), name, maxMarks: max, overrides }); 
   });
   
   if (!assessments.length) return toast('Add at least one valid assessment column with Max Marks', 'err');
@@ -499,7 +576,8 @@ function saveExamSetup() {
   const btn = document.getElementById('btn-save-setup'); btn.disabled = true; btn.textContent = 'Saving...';
   
   if (currentEditSetupId) {
-    apiPut(`${API_ENDPOINTS.EXAM_SETUP_ACTION}/${currentEditSetupId}`, { termName, assessments }, true)
+    const editId = currentEditSetupId;
+    withSecurityCode(code => apiPut(`${API_ENDPOINTS.EXAM_SETUP_ACTION}/${editId}`, securityCodeBody({ termName, assessments }, code), true))
     .then(res => { toast('Updated successfully!', 'success'); resetSetupForm(); loadExistingSetups(); })
     .catch(e => toast(e.message || 'Failed to update', 'err'))
     .finally(() => { btn.disabled = false; btn.textContent = '💾 Save Term'; });
@@ -529,6 +607,7 @@ function loadExistingSetups() {
   if(!classId) { document.getElementById('existing-setups-card').style.display = 'none'; return; }
   
   apiGet(`${API_ENDPOINTS.EXAM_SETUP}?session=${window.currentSession}&classId=${classId}`, true).then(res => {
+    if (getVal('s-class-sel') !== classId) return;
     const list = document.getElementById('s-list'); 
     globalSetups = res.data || [];
     
@@ -557,7 +636,7 @@ function loadExistingSetups() {
       ).join('');
     }
     document.getElementById('existing-setups-card').style.display = 'block';
-  });
+  }).catch(e => toast('Could not load the exam terms: ' + e.message, 'err'));
 }
 
 function editSetup(id) {
@@ -566,14 +645,14 @@ function editSetup(id) {
   currentEditSetupId = id; 
   setVal('s-term-name', setup.termName);
   document.getElementById('s-cols-container').innerHTML = '<label style="color:var(--gold); margin-bottom:10px;">Assessments for this Term</label>';
-  setup.assessments.forEach(a => addSetupColumn(a.name, a.maxMarks, JSON.stringify(a.overrides || {}))); 
+  setup.assessments.forEach(a => addSetupColumn(a.name, a.maxMarks, JSON.stringify(a.overrides || {}), a._id)); 
   document.getElementById('btn-save-setup').textContent = '💾 Update Term'; 
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 function deleteSetup(id) {
   if(!confirm('🚨 WARNING: Are you sure? This will delete the structure and ALL marks entered under it. This cannot be undone.')) return;
-  apiDelete(`${API_ENDPOINTS.EXAM_SETUP_ACTION}/${id}`, true)
+  withSecurityCode(code => apiDelete(`${API_ENDPOINTS.EXAM_SETUP_ACTION}/${id}`, true, securityCodeHeader(code)))
     .then(res => { toast('Deleted successfully', 'success'); resetSetupForm(); loadExistingSetups(); })
     .catch(e => toast(e.message || 'Failed to delete', 'err'));
 }
@@ -605,9 +684,13 @@ function cloneStructureToClasses() {
         });
     });
     
-    Promise.all(promises)
-        .then(() => { toast('Structure successfully cloned!', 'success'); targetChks.forEach(c => c.checked = false); })
-        .catch(e => { toast('Some terms failed to copy (they may already exist in those classes).', 'err'); })
+    Promise.allSettled(promises)
+        .then(done => {
+            const failed = done.filter(d => d.status === 'rejected'), there = failed.filter(d => d.reason && d.reason.status === 409).length;
+            const ok = done.length - failed.length;
+            toast(`${ok} copied` + (there ? `, ${there} already there` : '') + (failed.length > there ? `, ${failed.length - there} failed: ${failed.find(d => !d.reason || d.reason.status !== 409).reason.message}` : ''), failed.length > there || !ok ? 'err' : 'success');
+            targetChks.forEach(c => c.checked = false);
+        })
         .finally(() => { btn.textContent = origText; btn.disabled = false; });
 }
 
@@ -621,11 +704,13 @@ function populateSetupsDropdown(classSelId, setupSelId) {
   if(!classId) { if(sel) sel.innerHTML = '<option value="">Select Class First...</option>'; return; }
   if(sel) sel.innerHTML = '<option value="">Loading...</option>';
   
+  // only the class chosen now may fill the list, not a slow answer for the class before
   apiGet(`${API_ENDPOINTS.EXAM_SETUP}?session=${window.currentSession}&classId=${classId}`, true).then(res => {
+    if (getVal(classSelId) !== classId) return;
     let html = '<option value="">Select Exam Term...</option>';
     (res.data || []).forEach(s => { html += `<option value="${s._id}">${escH(s.termName)}</option>`; });
     if(sel) sel.innerHTML = html;
-  });
+  }).catch(e => { if(sel && getVal(classSelId) === classId) sel.innerHTML = '<option value="">Could not load the terms</option>'; });
 }
 
 function loadClassSubjectsForEntry() {
@@ -635,6 +720,7 @@ function loadClassSubjectsForEntry() {
   
   const apiUrl = API_ENDPOINTS.EXAM_SETUP.replace('/setup', '/class-subjects') + `?classId=${classId}`;
   apiGet(apiUrl, true).then(res => {
+    if (getVal('m-class-sel') !== classId) return;
     const subjects = res.data || [];
     if (!subjects.length) { if(sel) sel.innerHTML = '<option value="">No subjects mapped to this class</option>'; } 
     else { 
@@ -642,33 +728,38 @@ function loadClassSubjectsForEntry() {
         subjects.forEach(s => { html += `<option value="${s._id}">${escH(s.subjectName)}</option>`; }); 
         if(sel) sel.innerHTML = html; 
     }
-  }).catch(e => { if(sel) sel.innerHTML = '<option value="">Error loading subjects</option>'; });
+  }).catch(e => { if(sel && getVal('m-class-sel') === classId) sel.innerHTML = '<option value="">Could not load the subjects</option>'; });
 }
 
 function getSubMax(a, subName) {
     return (a.overrides && a.overrides[subName] !== undefined) ? Number(a.overrides[subName]) : Number(a.maxMarks);
 }
 
-function loadMarksGrid() {
-  // Force save any pending changes before destroying the current grid
-  if (autoSaveTimeout) { clearTimeout(autoSaveTimeout); silentSaveMarks(); }
-
+async function loadMarksGrid() {
   const classId = getVal('m-class-sel'), subjectId = getVal('m-subject-sel'), examSetupId = getVal('m-setup-sel');
   if (!classId || !subjectId || !examSetupId) return toast('Select Class, Subject, and Term', 'err');
-  
+
+  // marks typed in the table that is open now are saved first
+  clearTimeout(autoSaveTimeout);
+  if (changedCells().length) {
+      try { await silentSaveMarks(); }
+      catch (e) { return toast('The open table has marks that are not saved. Correct the red boxes first.', 'err'); }
+  }
+
   const btn = document.getElementById('btn-load-grid'); const originalText = btn?.textContent || 'Load Grid';
   if(btn) { btn.disabled = true; btn.textContent = 'Loading...'; }
-  
-  const sSelect = document.getElementById('m-subject-sel');
-  const subjectName = sSelect.options[sSelect.selectedIndex].text;
-  
+
+  const sSelect = document.getElementById('m-subject-sel'), cSelect = document.getElementById('m-class-sel');
+  const subjectName = sSelect.options[sSelect.selectedIndex].text, className = cSelect.options[cSelect.selectedIndex].text;
+
   apiGet(`${API_ENDPOINTS.MARKS_GRID}?session=${window.currentSession}&classId=${classId}&subjectId=${subjectId}&examSetupId=${examSetupId}`, true)
-  .then(res => { 
-      currentGridSetup = res.setup; 
-      // LOCK IN METADATA SO AUTO-SAVES DON'T GRAB THE WRONG DROPDOWN LATER
-      window.activeGridMeta = { classId, subjectId, examSetupId };
-      renderDynamicGrid(res.data, res.setup, subjectName); 
-      document.getElementById('marks-grid-panel').style.display = 'block'; 
+  .then(res => {
+      currentGridSetup = res.setup;
+      // the table keeps its own class, subject and term: the boxes above may be changed while it is open
+      window.activeGridMeta = { classId, subjectId, examSetupId, subjectName, className };
+      renderDynamicGrid(res.data, res.setup, subjectName);
+      document.getElementById('marks-grid-panel').style.display = 'block';
+      syncText('☁️ Cloud Sync Active', 'var(--silver)');
   })
   .catch(e => toast(e.message || 'Failed to load grid', 'err'))
   .finally(() => { if(btn) { btn.disabled = false; btn.textContent = originalText; } });
@@ -708,9 +799,9 @@ function renderDynamicGrid(students, setup, subjectName) {
     setup.assessments.forEach(a => {
       const aMax = getSubMax(a, subjectName);
       const markData = s.marks[a.name] || { status: 'present', obtained: '' };
-      const val = markData.status === 'present' ? (markData.obtained ?? '') : markData.status.toUpperCase();
+      const val = markData.status === 'present' ? (markData.obtained ?? '') : ({ absent: 'AB', medical: 'M', na: 'NA' }[markData.status] || '');
       tr += `<td style="text-align:center;">
-                <input type="text" class="m-input dyn-mark" data-name="${escAttr(a.name)}" data-max="${aMax}" value="${val}" placeholder="0-${aMax} / AB / NA" onblur="validateMark(this)" oninput="validateMark(this); triggerAutoSave();">
+                <input type="text" class="m-input dyn-mark" data-name="${escAttr(a.name)}" data-max="${aMax}" data-saved="${val}" value="${val}" placeholder="0-${aMax} / AB / NA" onblur="validateMark(this)" oninput="validateMark(this); triggerAutoSave();">
              </td>`;
     });
     tr += '</tr>'; 
@@ -747,69 +838,59 @@ if (val === '' || val === 'AB' || val === 'ABSENT' || val === 'M' || val === 'ME
 }
 
 let autoSaveTimeout = null;
+function syncText(text, color) { const el = document.getElementById('auto-save-text'); if (el) { el.textContent = text; el.style.color = color; } }
 function triggerAutoSave() {
-    const status = document.getElementById('auto-save-text'); 
-    if(status) { status.textContent = '⏳ Syncing...'; status.style.color = 'var(--gold)'; }
-    clearTimeout(autoSaveTimeout); 
-    autoSaveTimeout = setTimeout(() => { silentSaveMarks(); }, 2500); 
+    syncText('⏳ Syncing...', 'var(--gold)');
+    clearTimeout(autoSaveTimeout);
+    autoSaveTimeout = setTimeout(() => { silentSaveMarks().catch(() => {}); }, 2500);
 }
 
+const cellText = inp => { const v = inp.value.trim().toUpperCase(); return v === 'ABSENT' ? 'AB' : v === 'MEDICAL' ? 'M' : v; };
+/** The boxes whose content is not in the cloud yet. */
+function changedCells() { return Array.from(document.querySelectorAll('#marks-tbody .dyn-mark')).filter(inp => cellText(inp) !== inp.getAttribute('data-saved')); }
+
+/* Only the changed boxes are sent: two teachers can fill the same table (each save used to send the whole
+   table back and wiped out what the other had typed). Saves wait for each other. */
+let saving = Promise.resolve();
 function silentSaveMarks() {
-    if (!currentGridSetup || !window.activeGridMeta) return Promise.resolve();
-    const rows = document.querySelectorAll('.m-row'); 
-    if (!rows.length) return Promise.resolve(); 
-    let hasFatalError = false;
-    
-    const marksData = Array.from(rows).map(r => {
-      const studentId = r.getAttribute('data-sid'); 
-      const marksObj = {};
-      r.querySelectorAll('.dyn-mark').forEach(inp => {
-        if (inp.classList.contains('err')) hasFatalError = true;
-        const name = inp.getAttribute('data-name'), val = inp.value.trim().toUpperCase();
-       
-if (val === 'AB' || val === 'ABSENT') marksObj[name] = { status: 'absent', obtained: null };
-else if (val === 'M' || val === 'MEDICAL') marksObj[name] = { status: 'medical', obtained: null };
-else if (val === 'NA') marksObj[name] = { status: 'na', obtained: null }; // <--- ADD THIS LINE
-else { const numVal = val === '' ? null : Number(val); marksObj[name] = { status: 'present', obtained: numVal }; }
-      }); 
-      return { studentId, marks: marksObj };
+    const run = saving.catch(() => {}).then(saveChanged);
+    saving = run;
+    return run;
+}
+function saveChanged() {
+    const meta = window.activeGridMeta, session = window.currentSession;
+    const cells = changedCells();
+    if (!currentGridSetup || !meta || !cells.length) { syncText('☁️ Cloud Sync Active', 'var(--silver)'); return Promise.resolve(0); }
+    const good = cells.filter(inp => !inp.classList.contains('err')), wrong = cells.length - good.length;
+
+    const rows = {};
+    const sent = good.map(inp => {
+        const v = cellText(inp), sid = inp.closest('.m-row').getAttribute('data-sid');
+        const status = v === 'AB' ? 'absent' : v === 'M' ? 'medical' : v === 'NA' ? 'na' : 'present';
+        (rows[sid] = rows[sid] || {})[inp.getAttribute('data-name')] = { status, obtained: status === 'present' && v !== '' ? Number(v) : null };
+        return [inp, v];
     });
-    
-    if (hasFatalError) { 
-        const status = document.getElementById('auto-save-text'); 
-        if(status) { status.textContent = '⚠️ Fix red boxes to sync'; status.style.color = 'var(--danger)'; } 
-        return Promise.reject(new Error('Validation Error')); 
-    }
-    
-    // USE LOCKED METADATA INSTEAD OF LIVE DROPDOWNS
-    return apiPost(API_ENDPOINTS.MARKS_BULK, { 
-        session: window.currentSession, 
-        classId: window.activeGridMeta.classId, 
-        subjectId: window.activeGridMeta.subjectId, 
-        examSetupId: window.activeGridMeta.examSetupId, 
-        marksData 
-    }, true)
-      .then(() => { const status = document.getElementById('auto-save-text'); if(status) { status.textContent = '☁️ Cloud Sync Active'; status.style.color = 'var(--silver)'; } })
-      .catch(() => { const status = document.getElementById('auto-save-text'); if(status) { status.textContent = '⚠️ Sync failed'; status.style.color = 'var(--danger)'; } throw new Error('Sync failed'); });
+    const fail = text => { syncText(text, 'var(--danger)'); throw new Error(text); };
+    if (!sent.length) return Promise.resolve().then(() => fail('⚠️ Fix red boxes to sync'));
+
+    return apiPost(API_ENDPOINTS.MARKS_BULK, { session, classId: meta.classId, subjectId: meta.subjectId, examSetupId: meta.examSetupId,
+        marksData: Object.keys(rows).map(studentId => ({ studentId, marks: rows[studentId] })) }, true)
+      .then(() => {
+          sent.forEach(([inp, v]) => inp.setAttribute('data-saved', v));
+          if (wrong) fail('⚠️ Fix red boxes to sync');
+          syncText('☁️ Cloud Sync Active', 'var(--silver)');
+          return sent.length;
+      }, e => { syncText('⚠️ Not saved: ' + e.message, 'var(--danger)'); throw e; });
 }
 
 function saveMarksGrid() {
-  const btn = document.getElementById('btn-save-marks'); 
+  const btn = document.getElementById('btn-save-marks');
   const originalText = btn.textContent; btn.disabled = true; btn.textContent = 'Saving...';
-  
-  // WAIT FOR THE PROMISE TO RESOLVE BEFORE SHOWING SUCCESS
-  const savePromise = silentSaveMarks();
-  if (savePromise) {
-      savePromise.then(() => {
-          toast('Marks saved to cloud', 'success');
-      }).catch(() => {
-          toast('Failed to save marks', 'err');
-      }).finally(() => {
-          btn.disabled = false; btn.textContent = originalText;
-      });
-  } else {
-      btn.disabled = false; btn.textContent = originalText;
-  }
+  clearTimeout(autoSaveTimeout);
+  silentSaveMarks()
+    .then(() => toast('Marks saved to cloud', 'success'))
+    .catch(e => toast(e.message || 'Failed to save marks', 'err'))
+    .finally(() => { btn.disabled = false; btn.textContent = originalText; });
 }
 
 function showAnalytics() {
@@ -817,48 +898,42 @@ function showAnalytics() {
     const rows = document.querySelectorAll('.m-row'); 
     if (!rows.length) return toast('No students to analyze', 'err');
     
-    const sSelect = document.getElementById('m-subject-sel');
-    const subjectName = sSelect.options[sSelect.selectedIndex].text;
-    
-    let totalMax = currentGridSetup.assessments.reduce((sum, a) => sum + getSubMax(a, subjectName), 0); 
-    if (totalMax === 0) return toast('Max marks is 0', 'err');
-    
-    let studentsData = []; let classTotalObtained = 0; let validStudentCount = 0;
-    
+    // highest marks of the boxes that are filled (AB and M count as 0; an empty box or NA is left out)
+    let studentsData = []; let classTotalObtained = 0, classTotalMax = 0;
+
     rows.forEach(r => {
-        const name = r.getAttribute('data-stuname'); 
-        let stuTotal = 0; let hasValidMark = false;
+        const name = r.getAttribute('data-stuname');
+        let stuTotal = 0, stuMax = 0;
         r.querySelectorAll('.dyn-mark').forEach(inp => {
-            const val = inp.value.trim().toUpperCase();
-            if (val !== '' && val !== 'AB' && val !== 'ABSENT' && val !== 'M' && val !== 'MEDICAL') {
-                const num = Number(val); 
-                if (!isNaN(num) && num >= 0) { stuTotal += num; hasValidMark = true; }
-            }
+            const val = cellText(inp), max = Number(inp.getAttribute('data-max'));
+            if (val === '' || val === 'NA' || inp.classList.contains('err')) return;
+            stuMax += max;
+            if (val !== 'AB' && val !== 'M') stuTotal += Number(val) || 0;
         });
-        if (hasValidMark) { 
-            let perc = (stuTotal / totalMax) * 100; 
-            studentsData.push({ name, total: stuTotal, perc: perc }); 
-            classTotalObtained += stuTotal; validStudentCount++; 
+        if (stuMax > 0) {
+            studentsData.push({ name, total: round2(stuTotal), max: stuMax, perc: (stuTotal / stuMax) * 100 });
+            classTotalObtained += stuTotal; classTotalMax += stuMax;
         }
     });
-    
+    const validStudentCount = studentsData.length;
+
     if (studentsData.length === 0) return toast('No valid marks entered yet', 'err');
     
-    studentsData.sort((a, b) => b.total - a.total);
+    studentsData.sort((a, b) => b.perc - a.perc || b.total - a.total);
     const top3 = studentsData.slice(0, 3);
     let top3Html = top3.map((s, i) => {
         let rankClass = i === 0 ? 'rank-1' : (i === 1 ? 'rank-2' : 'rank-3'); let medal = i === 0 ? '🥇' : (i === 1 ? '🥈' : '🥉');
-        return `<div class="rank-row"><span class="${rankClass}">${medal} ${escH(s.name)}</span><span style="color:var(--silver); font-size:13px;">${s.total} / ${totalMax} (${s.perc.toFixed(1)}%)</span></div>`;
+        return `<div class="rank-row"><span class="${rankClass}">${medal} ${escH(s.name)}</span><span style="color:var(--silver); font-size:13px;">${s.total} / ${s.max} (${s.perc.toFixed(1)}%)</span></div>`;
     }).join('');
     
-    let classAveragePerc = ((classTotalObtained / (validStudentCount * totalMax)) * 100).toFixed(1);
+    let classAveragePerc = ((classTotalObtained / classTotalMax) * 100).toFixed(1);
     let failingStudents = studentsData.filter(s => s.perc < 33);
     let failHtml = failingStudents.length > 0 ? failingStudents.map(s => `<div class="rank-row" style="color:var(--danger); border-color:rgba(239,68,68,0.2);"><span>⚠️ ${escH(s.name)}</span><span>${s.perc.toFixed(1)}%</span></div>`).join('') : `<div style="color:var(--success); font-size:14px; text-align:center; padding: 20px 0;">🎉 All students are passing!</div>`;
     
     document.getElementById('analytics-body').innerHTML = `
         <div class="stat-card"><h4>🏆 Top 3 Rankers</h4>${top3Html || '<div style="font-size:13px; color:var(--silver);">Not enough data</div>'}</div>
         <div class="grid2">
-            <div class="stat-card" style="display:flex; flex-direction:column; justify-content:center; align-items:center;"><h4>📈 Class Average</h4><div style="font-size:36px; font-weight:bold; color:${classAveragePerc >= 33 ? 'var(--success)' : 'var(--danger)'};">${classAveragePerc}%</div><div style="font-size:12px; color:var(--silver); margin-top:4px;">Based on ${validStudentCount} entries</div></div>
+            <div class="stat-card" style="display:flex; flex-direction:column; justify-content:center; align-items:center;"><h4>📈 Class Average</h4><div style="font-size:36px; font-weight:bold; color:${classAveragePerc >= 33 ? 'var(--success)' : 'var(--danger)'};">${classAveragePerc}%</div><div style="font-size:12px; color:var(--silver); margin-top:4px;">Based on ${validStudentCount} student${validStudentCount === 1 ? '' : 's'}</div></div>
             <div class="stat-card"><h4>🚨 Needs Attention (< 33%)</h4><div style="max-height: 120px; overflow-y: auto; padding-right: 5px;">${failHtml}</div></div>
         </div>`;
     document.getElementById('analytics-modal').style.display = 'flex';
@@ -872,22 +947,19 @@ function downloadExcelTemplate() {
   const rows = document.querySelectorAll('.m-row'); 
   if(!rows.length) return toast('No students to download.', 'err');
   
-  const sSelect = document.getElementById('m-subject-sel');
-  const subjectName = sSelect.options[sSelect.selectedIndex].text;
-  
+  const { subjectName, className } = window.activeGridMeta;
   const data = Array.from(rows).map(r => {
     const obj = { 
         "Student ID (DO NOT EDIT)": r.getAttribute('data-sid'), 
         "Roll No": r.cells[0].textContent, 
-        "Student Name": r.getAttribute('data-stuname') 
+        "Student Name": r.getAttribute('data-stuname')
     };
     r.querySelectorAll('.dyn-mark').forEach(inp => { obj[`${inp.getAttribute('data-name')} (Max: ${inp.getAttribute('data-max')})`] = inp.value; }); return obj;
   });
   
   const ws = XLSX.utils.json_to_sheet(data); const wb = XLSX.utils.book_new(); 
   XLSX.utils.book_append_sheet(wb, ws, "Marks Entry");
-  const cSelect = document.getElementById('m-class-sel');
-  XLSX.writeFile(wb, `${cSelect.options[cSelect.selectedIndex].text}_${subjectName}_${currentGridSetup.termName}.xlsx`);
+  XLSX.writeFile(wb, `${className}_${subjectName}_${currentGridSetup.termName}`.replace(/[\\/:*?"<>|]+/g, '-') + '.xlsx');
 }
 
 function handleExcelUpload(event) {
@@ -902,7 +974,7 @@ function handleExcelUpload(event) {
       let matchCount = 0;
       // Inside handleExcelUpload reader.onload:
               json.forEach(row => {
-                const sid = row["Student ID (DO NOT EDIT)"]; if (!sid) return;
+                const sid = String(row["Student ID (DO NOT EDIT)"] || '').trim(); if (!/^[a-f0-9]{24}$/i.test(sid)) return;
                 const tr = document.querySelector(`.m-row[data-sid="${sid}"]`);
                 if (tr) {
                   tr.querySelectorAll('.dyn-mark').forEach(inp => {
@@ -912,46 +984,32 @@ function handleExcelUpload(event) {
                   matchCount++;
                 }
               }); 
-              // FORCE INSTANT SAVE INSTEAD OF DELAYED AUTO-SAVE
-              toast(`Mapped ${matchCount} students from Excel. Saving...`, 'success'); 
-              silentSaveMarks(); 
+              if (!matchCount) return toast('This file is not for the open table (download the template again).', 'err');
+              const bad = document.querySelectorAll('#marks-tbody .dyn-mark.err').length;
+              toast(`Mapped ${matchCount} students from Excel. Saving...`, 'success');
+              silentSaveMarks()
+                .then(n => toast(`${n} marks saved from Excel`, 'success'))
+                .catch(err => toast(bad ? `${bad} marks in the file are too high or not a number: see the red boxes. The others are saved.` : err.message, 'err'));
             } catch(err) { toast('Error reading Excel file.', 'err'); }
-            event.target.value = "";
+            finally { event.target.value = ""; }
   }; 
   reader.readAsArrayBuffer(file);
 }
 
 /* =========================================================================
-   TABULATION REGISTER LOGIC (DYNAMIC SUBJECT OVERRIDES APPLIED)
+   TABULATION REGISTER
    ========================================================================= */
-
 function onTabuClassChange() { 
     const classId = getVal('tabu-class-sel'); 
     const container = document.getElementById('tabu-terms-container'); 
-    if (!classId) return; 
+    if (!classId) { container.innerHTML = '<span style="color:var(--muted)">Select a class first.</span>'; return; }
+    container.innerHTML = '<span style="color:var(--muted)">Loading...</span>';
     
     apiGet(`${API_ENDPOINTS.EXAM_SETUP}?session=${window.currentSession}&classId=${classId}`, true).then(res => { 
+        if (getVal('tabu-class-sel') !== classId) return;
         const setups = res.data || []; 
-        container.innerHTML = setups.map(s => `<label class="chk-label"><input type="checkbox" class="tabu-term-chk" value="${s._id}" checked> ${escH(s.termName)}</label>`).join(''); 
-    }); 
-}
-
-var currentTabuData = null; 
-var currentTabuSubjs = [];
-
-/* =========================================================================
-   TABULATION REGISTER LOGIC (DYNAMIC SUBJECT OVERRIDES APPLIED)
-   ========================================================================= */
-
-function onTabuClassChange() { 
-    const classId = getVal('tabu-class-sel'); 
-    const container = document.getElementById('tabu-terms-container'); 
-    if (!classId) return; 
-    
-    apiGet(`${API_ENDPOINTS.EXAM_SETUP}?session=${window.currentSession}&classId=${classId}`, true).then(res => { 
-        const setups = res.data || []; 
-        container.innerHTML = setups.map(s => `<label class="chk-label"><input type="checkbox" class="tabu-term-chk" value="${s._id}" checked> ${escH(s.termName)}</label>`).join(''); 
-    }); 
+        container.innerHTML = setups.map(s => `<label class="chk-label"><input type="checkbox" class="tabu-term-chk" value="${s._id}" checked> ${escH(s.termName)}</label>`).join('') || '<span style="color:var(--muted)">No exam terms in this session.</span>'; 
+    }).catch(e => { if (getVal('tabu-class-sel') === classId) container.innerHTML = `<span style="color:var(--danger)">${escH(e.message)}</span>`; }); 
 }
 
 var currentTabuData = null; 
@@ -960,101 +1018,64 @@ var currentTabuSubjs = [];
 function loadTabulation() {
     const classId = getVal('tabu-class-sel');
     const termChks = document.querySelectorAll('.tabu-term-chk:checked');
-    if (!classId || termChks.length===0) return;
+    if (!classId) return toast('Select a class', 'err');
+    if (termChks.length === 0) return toast('Select at least one exam term', 'err');
+    const cSelect = document.getElementById('tabu-class-sel');
+    const className = cSelect.options[cSelect.selectedIndex].text;
 
     const selectedTermIds = Array.from(termChks).map(c => c.value);
-    Promise.all([
-        apiGet(`${API_ENDPOINTS.REPORT_CARDS}?session=${window.currentSession}&classId=${classId}`, true),
-        apiGet(API_ENDPOINTS.EXAM_SETUP.replace('/setup', '/class-subjects') + `?classId=${classId}`, true)
-    ]).then(results => {
-        const res = results[0];
-        const activeSubjectNames = (results[1].data || []).map(s => s.subjectName);
-        const setups = res.setups.filter(s => selectedTermIds.includes(s._id));
+    apiGet(`${API_ENDPOINTS.REPORT_CARDS}?session=${window.currentSession}&classId=${classId}`, true).then(res => {
+        const setups = byDate(res.setups.filter(s => selectedTermIds.includes(s._id)));
         const studentsData = res.data || [];
-
-        let subjectsSet = new Set();
-        studentsData.forEach(item => {
-            Object.keys(item.subjects).forEach(sub => {
-                if (activeSubjectNames.includes(sub)) subjectsSet.add(sub);
-            });
-        });
-
-        const subjects = Array.from(subjectsSet).sort();
+        // subjects of the class (and others that have marks in this session), as far as marks were entered
+        const withMarks = new Set();
+        studentsData.forEach(item => Object.keys(item.subjects).forEach(sub => withMarks.add(sub)));
+        const subjects = (res.allSubjects || []).map(x => x.subjectName).filter(n => withMarks.has(n)).sort();
         currentTabuSubjs = subjects;
+        if (!studentsData.length || !subjects.length) {
+            currentTabuData = null;
+            const panel = document.getElementById('tabu-grid-panel');
+            panel.innerHTML = `<div class="empty">${studentsData.length ? 'No marks entered yet.' : 'No students in this class.'}</div>`; panel.style.display = 'block';
+            document.getElementById('btn-export-tabu-pdf').style.display = 'none'; document.getElementById('btn-export-tabu-excel').style.display = 'none';
+            return;
+        }
 
-        let processed = studentsData.map(item => {
-            const stu = item.student;
-            let grandTotal = 0;
-            let maxPossible = 0;
-            let subTotals = {};
-            let failCount = 0;
-            let anyMissing = false;
-
+        const processed = studentsData.map(item => {
+            const stu = item.student, subTotals = {};
+            let notEntered = 0;
             subjects.forEach(sub => {
-                let sTotal = 0;
-                let sMax = 0;
-                let termVals = {};
-                let hasAnyMarks = false;
-                let completelyNA = true;
-
+                const terms = {};
                 setups.forEach(setup => {
-                    const termData = item.subjects[sub]?.[setup._id];
-                    let tTotal = 0;
-                    let tHasMarks = false;
-                    let tHasNA = false;
-                    let assVals = {}; // Stores individual assessment marks
-
-                    setup.assessments.forEach(a => {
-                        const m = termData ? termData[a.name] : null;
-                        if (m && m.status === 'na') {
-                            tHasNA = true;
-                            assVals[a.name] = 'NA';
-                        } else {
-                            completelyNA = false;
-                            sMax += getSubMax(a, sub);
-                            if (m && m.status === 'present' && m.obtained !== null && m.obtained !== '') {
-                                tTotal += Number(m.obtained);
-                                tHasMarks = true;
-                                hasAnyMarks = true;
-                                assVals[a.name] = Number(m.obtained);
-                            } else if (m) {
-                                assVals[a.name] = m.status === 'absent' ? 'AB' : (m.status === 'medical' ? 'M' : '-');
-                            } else {
-                                assVals[a.name] = '-';
-                            }
-                        }
-                    });
-                    
-                    termVals[setup._id] = { 
-                        val: tHasNA ? 'NA' : (tHasMarks ? tTotal : 'AB'), 
-                        assessments: assVals 
-                    };
-                    sTotal += tTotal;
+                    const t = termScore(item, setup, sub);
+                    terms[setup._id] = { val: t.show || '-', max: t.max, assessments: Object.fromEntries(setup.assessments.map(a => [a.name, t.cells[a.name].text || '-'])) };
                 });
-
-                if (completelyNA) {
-                    subTotals[sub] = { terms: termVals, val: 'NA', max: 0, missing: false, fail: false };
-                } else {
-                    if (sTotal < (sMax * 0.33)) failCount++;
-                    if (!hasAnyMarks) anyMissing = true;
-                    subTotals[sub] = { terms: termVals, val: hasAnyMarks ? sTotal : 'AB', max: sMax, missing: !hasAnyMarks, fail: (hasAnyMarks && sTotal < (sMax * 0.33)) };
-                    if(hasAnyMarks) grandTotal += sTotal;
-                    maxPossible += sMax;
-                }
+                const all = grandOf(item, [sub], setups);
+                notEntered += all.empty;
+                subTotals[sub] = { terms, val: all.show || '-', max: all.max, fail: all.numbers > 0 && all.total < all.max * 0.33 };
             });
-
-            const perc = maxPossible > 0 ? ((grandTotal / maxPossible) * 100) : 0;
-            return { id: stu._id, rollNo: stu.rollNo, name: stu.name, fatherName: stu.fatherName, subTotals, grandTotal, perc, failCount, maxPossible, anyMissing };
+            const g = grandOf(item, subjects, setups);
+            return { id: stu._id, rollNo: stu.rollNo, name: stu.name, fatherName: stu.fatherName, subTotals, notEntered,
+                grandTotal: g.total, maxPossible: g.max, perc: g.max > 0 ? (g.total / g.max) * 100 : 0, grade: g.grade };
         });
 
-        processed.sort((a, b) => b.grandTotal - a.grandTotal);
-        let currentRank = 1;
-        processed.forEach((p, i) => { if (i > 0 && p.grandTotal < processed[i-1].grandTotal) currentRank = i + 1; p.rank = currentRank; });
-        processed.sort((a, b) => { const ra = parseInt(a.rollNo) || 9999; const rb = parseInt(b.rollNo) || 9999; if (ra !== rb) return ra - rb; return a.name.localeCompare(b.name); });
+        // rank by percentage (the same as by total when everybody has the same subjects); no marks = no rank
+        const pct = p => round2(p.perc);
+        processed.sort((a, b) => pct(b) - pct(a));
+        let rank = 0;
+        processed.forEach((p, i) => { if (!p.maxPossible) { p.rank = '-'; return; } if (i === 0 || pct(p) < pct(processed[i - 1])) rank = i + 1; p.rank = rank; });
+        processed.sort((a, b) => { const ra = parseInt(a.rollNo) || 9999; const rb = parseInt(b.rollNo) || 9999; if (ra !== rb) return ra - rb; return String(a.name).localeCompare(String(b.name)); });
 
-        currentTabuData = { setups, students: processed, selectedTermNames: setups.map(s => s.termName).join(' + ') };
+        currentTabuData = { setups, students: processed, className, session: window.currentSession, selectedTermNames: setups.map(s => s.termName).join(' + ') };
         renderTabulationGrid();
-    });
+        const waiting = processed.filter(p => p.notEntered).length;
+        if (waiting) toast(`${waiting} student${waiting === 1 ? ' has' : 's have'} marks that are not entered yet: shown as "-" and not counted`, 'err');
+    }).catch(e => toast(e.message || 'Could not load the tabulation', 'err'));
+}
+
+// 'Half Yearly', 'Annual Exam…': the name of a term above a narrow column
+function shortTerm(name) {
+    const t = String(name || '').replace(/\s*\(.*$/, '').trim() || String(name || '');
+    return t.length > 12 ? t.slice(0, 11).trim() + '…' : t;
 }
 
 function renderTabulationGrid() {
@@ -1073,7 +1094,7 @@ function renderTabulationGrid() {
             setup.assessments.forEach(a => {
                 const aMax = getSubMax(a, sub);
                 tMax += aMax;
-                subThs2 += `<th><span style="font-size:10px; color:var(--muted); font-weight:normal;">${escH(setup.termName.substring(0,8))}</span><br>${escH(a.name)}<br><small>(${aMax})</small></th>`;
+                subThs2 += `<th><span style="font-size:10px; color:var(--muted); font-weight:normal;">${escH(shortTerm(setup.termName))}</span><br>${escH(a.name)}<br><small>(${aMax})</small></th>`;
                 subjColspan++;
             });
             subTotalMax += tMax;
@@ -1120,7 +1141,7 @@ function renderTabulationGrid() {
                 tds += `<td class="${st.fail ? 'cell-fail' : ''}" style="font-weight:bold; background:rgba(212,168,67,0.15);">${st.val}</td>`;
             }
         });
-        let grade = getGradeInfo(s.grandTotal, s.maxPossible).g;
+        let grade = s.grade || '-';
         tds += `<td style="font-weight:bold;">${s.grandTotal} <span style="font-size:10px; color:var(--silver);">/${s.maxPossible}</span></td><td style="font-weight:bold;">${s.perc.toFixed(1)}%</td><td style="font-weight:bold;">${grade}</td><td style="font-weight:bold; color:var(--gold);">${s.rank}</td>`;
         html += `<tr>${tds}</tr>`;
     });
@@ -1133,8 +1154,7 @@ function renderTabulationGrid() {
 function exportTabulationExcel() {
   if (!currentTabuData) return;
   const { setups, students } = currentTabuData;
-  const cSelect = document.getElementById('tabu-class-sel');
-  const className = cSelect.options[cSelect.selectedIndex].text;
+  const className = currentTabuData.className;
 
   const data = students.map(s => {
       let obj = { "Roll No": s.rollNo || '-', "Student Name": s.name, "Father Name": s.fatherName || '-' };
@@ -1152,11 +1172,12 @@ function exportTabulationExcel() {
               obj[`${sub} - ${setup.termName} Total (${tMax})`] = s.subTotals[sub].terms[setup._id].val;
           });
           if (setups.length > 1) {
-              obj[`${sub} OVERALL Total (${s.subTotals[sub].max})`] = s.subTotals[sub].val;
+              obj[`${sub} OVERALL Total`] = s.subTotals[sub].val;
           }
       });
-      let grade = getGradeInfo(s.grandTotal, s.maxPossible).g;
-      obj[`Grand Total (${s.maxPossible})`] = s.grandTotal;
+      let grade = s.grade || '-';
+      obj["Grand Total"] = s.grandTotal;
+      obj["Out of"] = s.maxPossible;      // its own column: with the number in the heading, every different total made a new column
       obj["Percentage"] = s.perc.toFixed(1) + '%';
       obj["Grade"] = grade;
       obj["Rank"] = s.rank;
@@ -1165,13 +1186,81 @@ function exportTabulationExcel() {
 
   const ws = XLSX.utils.json_to_sheet(data); const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "Tabulation");
-  XLSX.writeFile(wb, `Tabulation_${className}.xlsx`);
+  XLSX.writeFile(wb, `Tabulation_${className}_${currentTabuData.session}`.replace(/[\\/:*?"<>|]+/g, '-') + '.xlsx');
 }
 
-function printTabulationPDF() { 
-    let printWin = window.open('', '_blank'); 
-    let tableHtml = document.querySelector('.tabu-table').outerHTML.replace(/var\(--gold\)/g, '#000').replace(/var\(--rim\)/g, '#000'); 
-    printWin.document.write(`<html><head><style>@page{size:landscape;} table{width:100%; border-collapse:collapse; font-size:10px; text-align:center;} th,td{border:1px solid #000; padding:3px;}</style></head><body><h2>Tabulation</h2>${tableHtml}<script>setTimeout(()=>window.print(), 500);</script></body></html>`); 
+/* The printed tabulation. With many subjects the table is wider than the paper, and the browser
+   simply left out the last subjects, the total and the rank. So the names of the assessments are
+   then written upwards (narrow columns), and the subjects are spread over as many sheets as they
+   need: roll number and name on each, the totals on the last one. */
+function printTabulationPDF() {
+    const printWin = window.open('', '_blank');
+    if (!printWin) return toast('The browser blocked the print window. Allow pop-ups for this site.', 'err');
+    const d = currentTabuData, doc = printWin.document;
+    const tableHtml = document.querySelector('.tabu-table').outerHTML.replace(/var\(--[a-z0-9]+\)/g, '#000');
+    const title = `Tabulation &middot; Class ${escH(d.className)} &middot; Session ${escH(d.session)} &middot; ${escH(d.selectedTermNames)}`;
+    doc.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Tabulation ${escH(d.className)}</title><style>
+      @page{size:A4 landscape;margin:8mm} body{margin:0;font-family:Arial,sans-serif;} h2,p{margin:0 0 6px;}
+      table{border-collapse:collapse;font-size:10px;text-align:center;} th,td{border:1px solid #000;padding:3px;} tr{break-inside:avoid;}
+      .measure{width:1px;} .sheet{width:${TABU_PAPER}px;} .sheet + .sheet{break-before:page;margin-top:24px;} .sheet table{width:100%;}
+      .up{writing-mode:vertical-rl;transform:rotate(180deg);max-height:140px;margin:0 auto;text-align:left;line-height:1.1;} .narrow th,.narrow td{padding:3px 2px;}
+      @media print{.sheet + .sheet{margin-top:0;}}</style></head><body><div class="measure">${tableHtml}</div></body></html>`);
+    doc.close();
+    const box = doc.querySelector('.measure'), table = box.querySelector('table');
+    let sheets = tabuSheets(table);
+    if (sheets.length > 1) {
+        table.classList.add('narrow');
+        [...table.tHead.rows[1].cells].forEach(th => { th.innerHTML = `<div class="up">${th.innerHTML.replace(/<br>/g, ' ')}</div>`; });
+        sheets = tabuSheets(table);
+    }
+    box.remove();
+    sheets.forEach((sheet, i) => {
+        const el = doc.createElement('div');
+        el.className = 'sheet';
+        el.innerHTML = `<h2>${escH(getVal('sch-name'))}</h2><p>${title}${sheets.length > 1 ? ` &middot; <b>Sheet ${i + 1} of ${sheets.length}</b>` : ''}</p>`;
+        el.appendChild(sheet);
+        doc.body.appendChild(el);
+        // one subject alone wider than the paper (very many assessments): smaller, not cut off
+        const wide = sheet.offsetWidth;
+        if (wide > TABU_PAPER + 1) sheet.style.zoom = TABU_PAPER / wide;
+    });
+    setTimeout(() => { printWin.focus(); printWin.print(); }, 500);
+}
+
+const TABU_PAPER = 1060;     // A4 across with 8 mm margins, in screen pixels
+// Splits the table of the screen into tables that fit the paper; subjects are never torn apart.
+function tabuSheets(table) {
+    const head = table.tHead.rows[0].cells, last = head.length - 4;      // roll, name, one cell per subject, then total, %, grade, rank
+    const width = c => c.getBoundingClientRect().width;
+    const first = width(head[0]) + Math.max(width(head[1]), 130);
+    const totals = [0, 1, 2, 3].reduce((sum, k) => sum + width(head[last + k]), 0);
+    const subjects = [];
+    let col = 2;
+    for (let k = 2; k < last; k++) { subjects.push({ k, from: col, to: col + head[k].colSpan, w: width(head[k]) }); col += head[k].colSpan; }
+
+    const groups = [[]];
+    let used = first;
+    subjects.forEach(sub => {
+        if (groups[groups.length - 1].length && used + sub.w > TABU_PAPER) { groups.push([]); used = first; }
+        groups[groups.length - 1].push(sub);
+        used += sub.w;
+    });
+    if (groups[groups.length - 1].length && used + totals > TABU_PAPER) groups.push([]);      // the totals get a sheet of their own
+
+    return groups.map((group, g) => {
+        const isLast = g === groups.length - 1, copy = table.cloneNode(true);
+        const inGroup = c => group.some(sub => c >= sub.from && c < sub.to);
+        [...copy.tHead.rows[0].cells].forEach((cell, k) => {
+            if (k < 2) return;
+            if (k >= last ? !isLast : !group.some(sub => sub.k === k)) cell.remove();
+        });
+        [...copy.tHead.rows[1].cells].forEach((cell, c) => { if (!inGroup(c + 2)) cell.remove(); });
+        [...copy.tBodies[0].rows].forEach(row => [...row.cells].forEach((cell, c) => {
+            if (c < 2) return;
+            if (c >= col ? !isLast : !inGroup(c)) cell.remove();
+        }));
+        return copy;
+    });
 }
 
 /* =========================================================================
@@ -1179,6 +1268,7 @@ function printTabulationPDF() {
    ========================================================================= */
 
 function loadReportCardOptions() {
+  const mine = window._rcOptionsNo = (window._rcOptionsNo || 0) + 1;      // only the last choice of classes may fill the lists
   const classChks = document.querySelectorAll('.rc-class-chk:checked');
   const termsContainer = document.getElementById('rc-terms-container'), subjectsContainer = document.getElementById('rc-subjects-container');
   
@@ -1187,29 +1277,27 @@ function loadReportCardOptions() {
   
   const classIds = Array.from(classChks).map(c => c.value);
   Promise.all([ 
-      Promise.all(classIds.map(cid => apiGet(`${API_ENDPOINTS.EXAM_SETUP}?session=${window.currentSession}&classId=${cid}`, true).catch(()=>({data:[]})))) , 
-      Promise.all(classIds.map(cid => apiGet(API_ENDPOINTS.EXAM_SETUP.replace('/setup', '/class-subjects') + `?classId=${cid}`, true).catch(()=>({data:[]})))) 
+      Promise.all(classIds.map(cid => apiGet(`${API_ENDPOINTS.EXAM_SETUP}?session=${window.currentSession}&classId=${cid}`, true))) , 
+      Promise.all(classIds.map(cid => apiGet(API_ENDPOINTS.EXAM_SETUP.replace('/setup', '/class-subjects') + `?classId=${cid}&session=${window.currentSession}`, true))) 
   ]).then(results => {
+      if (mine !== window._rcOptionsNo) return;
       let uniqueTerms = new Map(), uniqueSubjs = new Map();
       results[0].forEach(res => { (res.data || []).forEach(s => uniqueTerms.set(s.termName, s.termName)); });
       results[1].forEach(res => { (res.data || []).forEach(s => uniqueSubjs.set(s.subjectName, s.subjectName)); });
       
       termsContainer.innerHTML = Array.from(uniqueTerms.values()).map(tName => `<label class="chk-label"><input type="checkbox" class="rc-term-chk" value="${escAttr(tName)}" checked> ${escH(tName)}</label>`).join('') || 'No terms found.';
       subjectsContainer.innerHTML = Array.from(uniqueSubjs.values()).map(sName => `<label class="chk-label"><input type="checkbox" class="rc-subj-chk" value="${escAttr(sName)}" checked> ${escH(sName)}</label>`).join('') || 'No subjects mapped.';
+  }).catch(e => {
+      // a missing term or subject would silently be left off the report cards
+      if (mine !== window._rcOptionsNo) return;
+      termsContainer.innerHTML = subjectsContainer.innerHTML = `<span style="color:var(--danger)">Could not be loaded (${escH(e.message)}). Untick a class and tick it again.</span>`;
   });
 }
 
+// Subjects the student does not take are left off the card: everything that was entered for it is NA.
+// (One NA, say for the oral test, used to drop the whole subject with all its other marks.)
 function getStudentActiveSubjects(stuItem, allSubjects) {
-    return allSubjects.filter(subName => {
-        let isNA = false;
-        stuItem.matchedSetups.forEach(setup => {
-            const termData = stuItem.subjects[subName]?.[setup._id];
-            setup.assessments.forEach(a => {
-                if (termData && termData[a.name] && termData[a.name].status === 'na') isNA = true;
-            });
-        });
-        return !isNA; // If it's NA, drop it from the list
-    });
+    return allSubjects.filter(sub => { const g = grandOf(stuItem, [sub], stuItem.matchedSetups); return !(g.na && !g.numbers && !g.away); });
 }
 
 function generateReportCards() {
@@ -1228,33 +1316,29 @@ function generateReportCards() {
   const classIds = Array.from(classChks).map(c => c.value); 
   const classNamesMap = {}; Array.from(classChks).forEach(c => { classNamesMap[c.value] = c.getAttribute('data-name'); });
 
-  const reportPromises = classIds.map(cid => apiGet(`${API_ENDPOINTS.REPORT_CARDS}?session=${window.currentSession}&classId=${cid}`, true).then(res => ({ classId: cid, className: classNamesMap[cid], res: res })).catch(e => null));
+  const reportPromises = classIds.map(cid => apiGet(`${API_ENDPOINTS.REPORT_CARDS}?session=${window.currentSession}&classId=${cid}`, true).then(res => ({ classId: cid, className: classNamesMap[cid], res: res })).catch(e => ({ className: classNamesMap[cid], failed: e.message })));
   
   Promise.all(reportPromises).then(results => {
+      // a class that did not load would just be missing in the printed pile
+      const lost = results.filter(x => x.failed);
+      if (lost.length) throw new Error(`Class ${lost.map(x => x.className).join(', ')} could not be loaded (${lost[0].failed}). Nothing is printed, please try again.`);
       let allStudents = [], missingCount = 0;
       results.forEach(classData => {
-          if(!classData || !classData.res) return;
           const setups = classData.res.setups.filter(s => selectedTermNames.includes(s.termName)); 
           const studentsData = classData.res.data || [];
           
           studentsData.forEach(item => {
-              item.matchedSetups = setups; item.className = classData.className; let hasMissing = false;
-              cachedSubjectsForPrint.forEach(subName => {
-                  setups.forEach(setup => { 
-                      const termData = item.subjects[subName]?.[setup._id] || {}; 
-                      setup.assessments.forEach(a => { if(!termData[a.name] || (termData[a.name].status === 'present' && termData[a.name].obtained === null)) { hasMissing = true; } }); 
-                  });
-              });
-              if(hasMissing) missingCount++; allStudents.push(item);
+              item.matchedSetups = setups; item.className = classData.className;
+              if (grandOf(item, getStudentActiveSubjects(item, cachedSubjectsForPrint), setups).empty) missingCount++;
+              allStudents.push(item);
           });
       });
       
       if(allStudents.length === 0) { btn.disabled = false; btn.textContent = originalText; return toast('No students found.', 'err'); }
-      // 1. Sort students alphabetically by Class Name, then by Student Name
-      allStudents.sort((a, b) => {
-          if (a.className !== b.className) return a.className.localeCompare(b.className);
-          return (a.student.name || '').localeCompare(b.student.name || '');
-      });
+      if (missingCount && !confirm(`${missingCount} of ${allStudents.length} students have marks that are not entered yet.\n\nThose places stay empty on the report card and are not counted in the totals. Print anyway?`)) { btn.disabled = false; btn.textContent = originalText; return; }
+      // 1. Class after class as in the list, then by student name (the sort keeps the classes' order)
+      const place = Object.fromEntries(classIds.map((cid, i) => [classNamesMap[cid], i]));
+      allStudents.sort((a, b) => (place[a.className] - place[b.className]) || (a.student.name || '').localeCompare(b.student.name || ''));
 
       // 2. Assign sequential serial number (1, 2, 3...) per class
       let currentClassTrack = '';
@@ -1274,7 +1358,14 @@ function generateReportCards() {
       let i = 0;
       function processChunk() {
          const chunk = allStudents.slice(i, i + 10);
-         if (chunk.length === 0) { doc.write('</body></html>'); doc.close(); btn.textContent = 'Opening Print Dialog...'; setTimeout(() => { iframe.contentWindow.focus(); iframe.contentWindow.print(); btn.disabled = false; btn.textContent = originalText; }, 1000); return; }
+         if (chunk.length === 0) {
+             doc.write('</body></html>'); doc.close(); btn.textContent = 'Opening Print Dialog...';
+             readyForPaper(iframe, selectedTemplate)
+                 .then(() => { iframe.contentWindow.focus(); iframe.contentWindow.print(); })
+                 .catch(e => toast(e.message || 'Could not print the report cards', 'err'))
+                 .finally(() => { btn.disabled = false; btn.textContent = originalText; });
+             return;
+         }
          
          let html = '';
          if (selectedTemplate === 'split') html = buildSplitReportCard(chunk, cachedSubjectsForPrint);
@@ -1289,6 +1380,52 @@ function generateReportCards() {
       }
       processChunk();
   }).catch(e => { toast(e.message || 'Failed to process report cards', 'err'); btn.disabled = false; btn.textContent = originalText; });
+}
+
+// Width of the paper inside the margins of each design (A4)
+const RC_PAPER = { classic: '281mm', board: '281mm', visual: '277mm', split: '297mm', dashboard: '190mm', ivy: '180mm' };
+
+/**
+ * Before the print window opens: the logo and the photos are really there (at most 15 seconds), and every
+ * card fits on its page. With three terms, many subjects or long names the last columns and the signatures
+ * used to be cut off at the edge of the paper; such a card is now made as much smaller as it needs.
+ * Cards that fit are printed exactly as before.
+ */
+async function readyForPaper(iframe, template) {
+  const doc = iframe.contentWindow.document;
+  const images = Array.from(doc.images).map(i => i.complete ? null : new Promise(ok => { i.onload = i.onerror = ok; }));
+  await Promise.race([Promise.all(images), new Promise(ok => setTimeout(ok, 15000))]);
+
+  const hidden = iframe.style.cssText;       // laid out at the size of the paper for a moment, to measure
+  iframe.style.cssText = `position:fixed;left:-30000px;top:0;border:0;visibility:hidden;height:1200px;width:${RC_PAPER[template] || RC_PAPER.classic}`;
+  const exact = doc.createElement('style');      // while measuring: letters as wide as on paper (Windows rounds them on the screen)
+  exact.textContent = 'body{text-rendering:geometricPrecision}'; doc.head.appendChild(exact);
+  await new Promise(ok => setTimeout(ok, 200));
+  try {
+    for (const page of Array.from(doc.querySelectorAll('.rc-page'))) {
+      const W = page.offsetWidth, H = page.offsetHeight;
+      const fits = k => {
+        page.style.width = W / k + 'px'; page.style.height = H / k + 'px';
+        if (page.scrollWidth > page.clientWidth + 1 || page.scrollHeight > page.clientHeight + 1) return false;
+        // the table stays inside its own box too, not only inside the paper
+        return Array.from(page.querySelectorAll('.rc-table')).every(t => {
+          const box = t.parentElement, c = iframe.contentWindow.getComputedStyle(box);
+          return t.offsetWidth <= box.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight) + 1;
+        });
+      };
+      if (W && H && !fits(1)) page.classList.add('many');      // first the design's own narrower columns
+      if (!W || !H || fits(1)) { page.style.width = page.style.height = ''; continue; }
+      let small = 0.4, big = 1;              // the largest size that fits, to one hundredth
+      while (big - small > 0.01) { const mid = (small + big) / 2; if (fits(mid)) small = mid; else big = mid; }
+      small = Math.max(0.4, small - 0.01);     // a little spare room
+      fits(small);
+      const sheet = doc.createElement('div');
+      sheet.style.cssText = `width:${W}px;height:${H}px;overflow:hidden;page-break-after:always;`;
+      page.parentNode.insertBefore(sheet, page); sheet.appendChild(page);
+      page.style.boxSizing = 'border-box'; page.style.pageBreakAfter = 'auto';
+      page.style.transformOrigin = '0 0'; page.style.transform = `scale(${small})`;
+    }
+  } finally { exact.remove(); iframe.style.cssText = hidden; }
 }
 
 /* =========================================================================
@@ -1317,7 +1454,12 @@ function getReportCardCSSAndHeader(templateId) {
              .rc-table tr:last-child td { border-bottom: 2px solid #0f172a; }
              .bottom-meta { margin-top: auto; display: flex; justify-content: space-between; border-top: 1px solid #e2e8f0; padding-top: 15px; font-size: 11px; color: #64748b;}
              .sig-box { width: 150px; border-top: 1px solid #94a3b8; padding-top: 5px; text-align: center; margin-top: 40px; font-weight: 600; color:#fff;}
-             .scale-box { background: #1e293b; padding: 15px; border-radius: 8px; margin-top:20px; font-size: 10px; color: #cbd5e1; line-height: 1.5;}`;
+             .scale-box { background: #1e293b; padding: 15px; border-radius: 8px; margin-top:20px; font-size: 10px; color: #cbd5e1; line-height: 1.5;}
+             .many .left-bar { width: 21%; padding: 26px 18px; }
+             .many .right-bar { width: 79%; padding: 26px 16px; }
+             .many .sch-name { font-size: 19px; }
+             .many .rc-table th, .many .rc-table td { padding: 9px 3px; }
+             .many .rc-table th { letter-spacing: 0; font-size: 9.5px; }`;
   } 
   else if (templateId === 'ivy') {
       css = `@page { size: A4 portrait; margin: 15mm; } 
@@ -1453,7 +1595,7 @@ function buildClassicReportCard(studentsChunk, selectedSubjectsList) {
     const stu = item.student;
     const subjectsDict = item.subjects; 
     const className = item.className;
-    const sortedSetups = item.matchedSetups.sort((a,b) => new Date(a.createdAt) - new Date(b.createdAt));
+    const sortedSetups = byDate(item.matchedSetups);
     
     html += `<div class="rc-page">
       ${logoHtml}
@@ -1503,73 +1645,32 @@ function buildClassicReportCard(studentsChunk, selectedSubjectsList) {
 
     const activeSubjects = getStudentActiveSubjects(item, selectedSubjectsList);
     
-    // 1. Setup variables to track the Grand Totals AND Dynamic Max for each term and assessment
-    let termGrandTotals = {};
-    sortedSetups.forEach(setup => { 
-        termGrandTotals[setup._id] = { obtained: 0, max: 0, assessments: {} };
-        setup.assessments.forEach(a => {
-            termGrandTotals[setup._id].assessments[a.name] = { obtained: 0, max: 0 }; 
-        });
-    });
-
     activeSubjects.forEach(subName => {
       html += `<tr><td class="subj-col">${escH(subName)}</td>`;
-      
       sortedSetups.forEach(setup => {
-        let termTotal = 0; let termMax = 0;
-        const termData = subjectsDict[subName] ? (subjectsDict[subName][setup._id] || {}) : {}; 
-        
+        const t = termScore(item, setup, subName);
         setup.assessments.forEach(a => {
-          const aMax = getSubMax(a, subName); // This grabs the real max, respecting any overrides
-          const markObj = termData[a.name];
-          
-          // Dynamically add this subject's max to the grand total maxes
-          termGrandTotals[setup._id].assessments[a.name].max += aMax;
-          termMax += aMax;
-
-          if (markObj && markObj.status === 'present') {
-            const val = Number(markObj.obtained || 0);
-            termTotal += val;
-            
-            // Add this specific mark to the assessment's obtained total
-            termGrandTotals[setup._id].assessments[a.name].obtained += val;
-            
-            if (aMax !== a.maxMarks) html += `<td>${val} <span style="font-size:10px; color:#555;">/${aMax}</span></td>`;
-            else html += `<td>${val}</td>`;
-          } else if (markObj) {
-            html += `<td>${markObj.status === 'absent' ? 'AB' : 'M'}</td>`;
-          } else {
-            html += `<td></td>`;
-          }
+          const c = t.cells[a.name];
+          html += `<td>${c.text}${c.special && c.max && c.text ? ` <span style="font-size:10px; color:#555;">/${c.max}</span>` : ''}</td>`;
         });
-        
-        // Add this subject's term total to the overall Grand Total for this term
-        termGrandTotals[setup._id].obtained += termTotal;
-        termGrandTotals[setup._id].max += termMax;
-
-        const gradeObj = getGradeInfo(termTotal, termMax);
-        html += `<td class="bold-cell">${termTotal || ''}</td><td class="bold-cell">${termTotal ? gradeObj.g : ''}</td>`;
+        html += `<td class="bold-cell">${t.show}</td><td class="bold-cell">${t.grade}</td>`;
       });
       html += `</tr>`;
     });
 
-    // 3. Inject the new GRAND TOTAL row with dynamic MAX scores for every single column
+    // GRAND TOTAL: under every assessment, and for the whole term
     html += `<tr style="background-color: rgba(0,0,0,0.04);">
         <td class="subj-col" style="font-weight:bold;">GRAND TOTAL</td>`;
-    
     sortedSetups.forEach(setup => {
-        const termData = termGrandTotals[setup._id];
-        const overallGradeObj = getGradeInfo(termData.obtained, termData.max);
-        
-        // Print the calculated sum AND dynamic max for each individual assessment (e.g. 42 / 50)
+        const terms = activeSubjects.map(sub => termScore(item, setup, sub));
+        const out = (n, m) => m ? `${n} <span style="font-size:10px; color:#555;">/${m}</span>` : '';
         setup.assessments.forEach(a => {
-            const aData = termData.assessments[a.name];
-            html += `<td class="bold-cell">${aData.obtained} <span style="font-size:10px; color:#555;">/${aData.max}</span></td>`;
+            const sum = k => round2(terms.reduce((t, x) => t + x.cells[a.name][k], 0));
+            html += `<td class="bold-cell">${out(sum('value'), sum('max'))}</td>`;
         });
-        
-        // Print the Grand Total WITH the dynamic max and Overall Grade (e.g. 460 / 500)
-        html += `<td class="bold-cell" style="font-size:14px;">${termData.obtained} <span style="font-size:10px; color:#555;">/${termData.max}</span></td>
-                 <td class="bold-cell" style="font-size:14px; color:#8b0000;">${termData.obtained ? overallGradeObj.g : ''}</td>`;
+        const g = grandOf(item, activeSubjects, [setup]);
+        html += `<td class="bold-cell" style="font-size:14px;">${out(g.total, g.max)}</td>
+                 <td class="bold-cell" style="font-size:14px; color:#8b0000;">${g.grade}</td>`;
     });
     html += `</tr>`;
 
@@ -1638,27 +1739,15 @@ function buildClassicReportCard(studentsChunk, selectedSubjectsList) {
 // ─── ENGINE 2: CORPORATE SPLIT ───
 function buildSplitReportCard(studentsChunk, selectedSubjectsList) {
   const schName = getVal('sch-name') || 'Your School Name', schAddr = getVal('sch-addr') || 'School Address', sessionText = getVal('rc-session-text') || window.currentSession, scaleText = getVal('rc-scale-text');
-  let logoHtml = schoolLogoUrl ? `<img src="${escAttr(schoolLogoUrl)}" class="sch-logo">` : '<div class="sch-logo" style="display:flex;align-items:center;justify-content:center;color:#94a3b8;">LOGO</div>';
+  let logoHtml = schoolLogoUrl ? `<img src="${escAttr(schoolLogoUrl)}" class="sch-logo">` : '';      // no logo: no box (the word LOGO was printed on the report card)
   let html = '';
   
   studentsChunk.forEach(item => {
-    const stu = item.student, subjectsDict = item.subjects, className = item.className;
-    const sortedSetups = item.matchedSetups.sort((a,b) => new Date(a.createdAt) - new Date(b.createdAt));
+    const stu = item.student, className = item.className;
+    const sortedSetups = byDate(item.matchedSetups);
     
-    let grandTotal = 0; let grandMax = 0;
     const activeSubjects = getStudentActiveSubjects(item, selectedSubjectsList);
-    activeSubjects.forEach(subName => {
-        sortedSetups.forEach(setup => {
-            const termData = subjectsDict[subName] ? (subjectsDict[subName][setup._id] || {}) : {}; 
-            setup.assessments.forEach(a => {
-                if (termData[a.name] && termData[a.name].status === 'present') { grandTotal += Number(termData[a.name].obtained || 0); }
-                grandMax += getSubMax(a, subName);
-            });
-        });
-    });
-    
-    const finalGr = getGradeInfo(grandTotal, grandMax).g; 
-    const finalPerc = grandMax > 0 ? ((grandTotal/grandMax)*100).toFixed(1) : 0;
+    const { total: grandTotal, max: grandMax, perc: finalPerc, grade: finalGr } = grandOf(item, activeSubjects, sortedSetups);
 
     html += `<div class="rc-page">
       <div class="left-bar">
@@ -1669,7 +1758,7 @@ function buildSplitReportCard(studentsChunk, selectedSubjectsList) {
              
              <div class="stu-info">
                  <strong>${escH(stu.name)}</strong>
-                 <p>Class: ${escH(className)} &nbsp;|&nbsp; Roll No: ${escH(stu.autoSerial || stu.rollNo || '—')}</p>
+                 <p>Class: ${escH(className)} &nbsp;|&nbsp; Roll No: ${escH(stu.rollNo || stu.autoSerial || '—')}</p>
                  <p>D.O.B: ${stu.dateOfBirth ? new Date(stu.dateOfBirth).toLocaleDateString('en-GB') : '—'}</p>
                  <p>Parent: ${escH(stu.fatherName || stu.motherName || '—')}</p>
              </div>
@@ -1700,19 +1789,12 @@ function buildSplitReportCard(studentsChunk, selectedSubjectsList) {
     activeSubjects.forEach(subName => {
       html += `<tr><td class="subj-col">${escH(subName)}</td>`;
       sortedSetups.forEach(setup => {
-        let termTotal = 0, termMax = 0; const termData = subjectsDict[subName] ? (subjectsDict[subName][setup._id] || {}) : {}; 
+        const t = termScore(item, setup, subName);
         setup.assessments.forEach(a => {
-          const aMax = getSubMax(a, subName);
-          const markObj = termData[a.name];
-          if (markObj && markObj.status === 'present') { 
-              const val = Number(markObj.obtained || 0); termTotal += val; 
-              html += `<td>${val}${aMax !== a.maxMarks ? `<span style="font-size:10px; color:#888;">/${aMax}</span>` : ''}</td>`; 
-          } 
-          else { html += `<td style="color:#cbd5e1;">-</td>`; }
-          termMax += aMax;
+          const c = t.cells[a.name];
+          html += c.text === '' ? `<td style="color:#cbd5e1;">-</td>` : `<td>${c.text}${c.special && c.max ? `<span style="font-size:10px; color:#888;">/${c.max}</span>` : ''}</td>`;
         });
-        const gradeObj = getGradeInfo(termTotal, termMax); 
-        html += `<td style="font-weight:700;">${termTotal || ''}</td><td style="font-weight:700; color:#3b82f6;">${termTotal ? gradeObj.g : ''}</td>`;
+        html += `<td style="font-weight:700;">${t.show}</td><td style="font-weight:700; color:#3b82f6;">${t.grade}</td>`;
       });
       html += `</tr>`;
     });
@@ -1735,22 +1817,11 @@ function buildIvyReportCard(studentsChunk, selectedSubjectsList) {
   let html = '';
   
   studentsChunk.forEach(item => {
-    const stu = item.student, subjectsDict = item.subjects, className = item.className;
-    const sortedSetups = item.matchedSetups.sort((a,b) => new Date(a.createdAt) - new Date(b.createdAt));
+    const stu = item.student, className = item.className;
+    const sortedSetups = byDate(item.matchedSetups);
     
-    let grandTotal = 0; let grandMax = 0;
     const activeSubjects = getStudentActiveSubjects(item, selectedSubjectsList);
-    activeSubjects.forEach(subName => { 
-        sortedSetups.forEach(setup => {
-            const termData = subjectsDict[subName] ? (subjectsDict[subName][setup._id] || {}) : {}; 
-            setup.assessments.forEach(a => { 
-                if (termData[a.name] && termData[a.name].status === 'present') { grandTotal += Number(termData[a.name].obtained || 0); } 
-                grandMax += getSubMax(a, subName); 
-            }); 
-        }); 
-    });
-    const finalGr = getGradeInfo(grandTotal, grandMax).g; 
-    const finalPerc = grandMax > 0 ? ((grandTotal/grandMax)*100).toFixed(1) : 0;
+    const { total: grandTotal, max: grandMax, perc: finalPerc, grade: finalGr } = grandOf(item, activeSubjects, sortedSetups);
 
     html += `<div class="rc-page">
       ${logoHtml}
@@ -1769,7 +1840,7 @@ function buildIvyReportCard(studentsChunk, selectedSubjectsList) {
           </div>
           <div style="text-align:right;">
               <span><strong>Class:</strong> ${escH(className)}</span>
-              <span><strong>Student ID / Roll No:</strong> ${escH(stu.autoSerial || stu.rollNo || '—')}</span>
+              <span><strong>Student ID / Roll No:</strong> ${escH(stu.rollNo || stu.autoSerial || '—')}</span>
           </div>
       </div>
 
@@ -1781,25 +1852,12 @@ function buildIvyReportCard(studentsChunk, selectedSubjectsList) {
 
     activeSubjects.forEach(subName => {
       html += `<tr><td class="subj-col">${escH(subName)}</td>`;
-      let subjTotal = 0; let subjMax = 0;
-      
       sortedSetups.forEach(setup => {
-        let termTotal = 0, termMax = 0; 
-        const termData = subjectsDict[subName] ? (subjectsDict[subName][setup._id] || {}) : {}; 
-        
-        setup.assessments.forEach(a => { 
-            const markObj = termData[a.name]; 
-            if (markObj && markObj.status === 'present') { termTotal += Number(markObj.obtained || 0); } 
-            termMax += getSubMax(a, subName); 
-        });
-        
-        const termGr = getGradeInfo(termTotal, termMax).g; 
-        html += `<td>${termTotal || '-'}</td><td>${termTotal ? termGr : '-'}</td>`;
-        subjTotal += termTotal; subjMax += termMax;
+        const t = termScore(item, setup, subName);
+        html += `<td>${t.show || '-'}</td><td>${t.grade || '-'}</td>`;
       });
-      
-      const subjGr = getGradeInfo(subjTotal, subjMax).g;
-      html += `<td><strong>${subjTotal || '-'}</strong></td><td><strong>${subjTotal ? subjGr : '-'}</strong></td></tr>`;
+      const sj = grandOf(item, [subName], sortedSetups);
+      html += `<td><strong>${sj.show || '-'}</strong></td><td><strong>${sj.grade || '-'}</strong></td></tr>`;
     });
 
     html += `</tbody></table>
@@ -1826,23 +1884,11 @@ function buildDashboardReportCard(studentsChunk, selectedSubjectsList) {
   let html = '';
   
   studentsChunk.forEach(item => {
-    const stu = item.student, subjectsDict = item.subjects, className = item.className;
-    const sortedSetups = item.matchedSetups.sort((a,b) => new Date(a.createdAt) - new Date(b.createdAt));
+    const stu = item.student, className = item.className;
+    const sortedSetups = byDate(item.matchedSetups);
     
-    let grandTotal = 0; let grandMax = 0;
     const activeSubjects = getStudentActiveSubjects(item, selectedSubjectsList);
-    activeSubjects.forEach(subName => { 
-        sortedSetups.forEach(setup => {
-            const termData = subjectsDict[subName] ? (subjectsDict[subName][setup._id] || {}) : {}; 
-            setup.assessments.forEach(a => { 
-                if (termData[a.name] && termData[a.name].status === 'present') { grandTotal += Number(termData[a.name].obtained || 0); } 
-                grandMax += getSubMax(a, subName); 
-            }); 
-        }); 
-    });
-    
-    const finalGr = getGradeInfo(grandTotal, grandMax).g; 
-    const finalPerc = grandMax > 0 ? ((grandTotal/grandMax)*100).toFixed(1) : 0;
+    const { total: grandTotal, max: grandMax, perc: finalPerc, grade: finalGr } = grandOf(item, activeSubjects, sortedSetups);
     var photoHtml = stu.photo ? `<img src="${escAttr(stu.photo)}" class="stu-photo">` : `<div class="stu-photo" style="background:#cbd5e1; display:flex; align-items:center; justify-content:center; color:#fff;">👤</div>`;
 
     html += `<div class="rc-page">
@@ -1856,7 +1902,7 @@ function buildDashboardReportCard(studentsChunk, selectedSubjectsList) {
           ${photoHtml}
           <div class="stu-meta">
               <h2>${escH(stu.name)}</h2>
-              <p>Class: ${escH(className)} &nbsp;•&nbsp; Roll No: ${escH(stu.autoSerial || stu.rollNo || '—')} &nbsp;•&nbsp; Parent: ${escH(stu.fatherName || '—')}</p>
+              <p>Class: ${escH(className)} &nbsp;•&nbsp; Roll No: ${escH(stu.rollNo || stu.autoSerial || '—')} &nbsp;•&nbsp; Parent: ${escH(stu.fatherName || '—')}</p>
           </div>
       </div>
 
@@ -1873,25 +1919,12 @@ function buildDashboardReportCard(studentsChunk, selectedSubjectsList) {
 
     activeSubjects.forEach(subName => {
       html += `<tr><td class="subj-col">${escH(subName)}</td>`;
-      let subjTotal = 0; let subjMax = 0;
-      
       sortedSetups.forEach(setup => {
-        let termTotal = 0, termMax = 0; 
-        const termData = subjectsDict[subName] ? (subjectsDict[subName][setup._id] || {}) : {}; 
-        
-        setup.assessments.forEach(a => { 
-            const markObj = termData[a.name]; 
-            if (markObj && markObj.status === 'present') { termTotal += Number(markObj.obtained || 0); } 
-            termMax += getSubMax(a, subName); 
-        });
-        
-        const termGr = getGradeInfo(termTotal, termMax).g; 
-        html += `<td>${termTotal || '-'}</td><td style="color:#64748b;">${termTotal ? termGr : '-'}</td>`;
-        subjTotal += termTotal; subjMax += termMax;
+        const t = termScore(item, setup, subName);
+        html += `<td>${t.show || '-'}</td><td style="color:#64748b;">${t.grade || '-'}</td>`;
       });
-      
-      const subjGr = getGradeInfo(subjTotal, subjMax).g;
-      html += `<td><strong>${subjTotal || '-'}</strong></td><td><strong style="color:#3b82f6;">${subjTotal ? subjGr : '-'}</strong></td></tr>`;
+      const sj = grandOf(item, [subName], sortedSetups);
+      html += `<td><strong>${sj.show || '-'}</strong></td><td><strong style="color:#3b82f6;">${sj.grade || '-'}</strong></td></tr>`;
     });
 
     html += `</tbody></table>
@@ -1908,8 +1941,8 @@ function buildVisualReportCard(studentsChunk, selectedSubjectsList) {
   let html = '';
   
   studentsChunk.forEach(item => {
-    const stu = item.student, subjectsDict = item.subjects, className = item.className;
-    const sortedSetups = item.matchedSetups.sort((a,b) => new Date(a.createdAt) - new Date(b.createdAt));
+    const stu = item.student, className = item.className;
+    const sortedSetups = byDate(item.matchedSetups);
     
     html += `<div class="rc-page">
       <div class="header">
@@ -1920,7 +1953,7 @@ function buildVisualReportCard(studentsChunk, selectedSubjectsList) {
       <div class="info-strip">
           <div>STUDENT: <span style="color:#3b82f6;">${escH(stu.name)}</span></div>
           <div>CLASS: <span style="color:#3b82f6;">${escH(className)}</span></div>
-          <div>ROLL NO: <span style="color:#3b82f6;">${escH(stu.autoSerial || stu.rollNo || '—')}</span></div>
+          <div>ROLL NO: <span style="color:#3b82f6;">${escH(stu.rollNo || stu.autoSerial || '—')}</span></div>
       </div>
 
       <table class="rc-table"><thead><tr><th class="subj-col">Subject Analysis</th>`;
@@ -1930,30 +1963,18 @@ function buildVisualReportCard(studentsChunk, selectedSubjectsList) {
     const activeSubjects = getStudentActiveSubjects(item, selectedSubjectsList);
     activeSubjects.forEach(subName => {
       html += `<tr><td class="subj-col">${escH(subName)}</td>`;
-      let subjTotal = 0; let subjMax = 0;
-      
       sortedSetups.forEach(setup => {
-        let termTotal = 0, termMax = 0; 
-        const termData = subjectsDict[subName] ? (subjectsDict[subName][setup._id] || {}) : {}; 
-        
-        setup.assessments.forEach(a => { 
-            const markObj = termData[a.name]; 
-            if (markObj && markObj.status === 'present') { termTotal += Number(markObj.obtained || 0); } 
-            termMax += getSubMax(a, subName); 
-        });
-        
-        html += `<td><span class="score-text">${termTotal || '-'}</span> <span style="font-size:10px; color:#9ca3af;">/${termMax}</span></td>`;
-        subjTotal += termTotal; subjMax += termMax;
+        const t = termScore(item, setup, subName);
+        html += `<td><span class="score-text">${t.show || '-'}</span>${t.max ? ` <span style="font-size:10px; color:#9ca3af;">/${t.max}</span>` : ''}</td>`;
       });
-      
-      const subjGr = getGradeInfo(subjTotal, subjMax).g;
+      const sj = grandOf(item, [subName], sortedSetups), subjTotal = sj.total, subjMax = sj.max;
       const subjPerc = subjMax > 0 ? (subjTotal/subjMax)*100 : 0;
       
       const barHtml = `<div class="bar-container"><div class="bar-fill" style="width:${subjPerc}%; background:${subjPerc > 80 ? '#10b981' : subjPerc > 40 ? '#3b82f6' : '#ef4444'};"></div></div>`;
       
-      html += `<td><span class="score-text" style="color:#111;">${subjTotal || '-'}</span> <span style="font-size:10px; color:#9ca3af;">/${subjMax}</span></td>
+      html += `<td><span class="score-text" style="color:#111;">${sj.show || '-'}</span>${subjMax ? ` <span style="font-size:10px; color:#9ca3af;">/${subjMax}</span>` : ''}</td>
                <td style="width:20%;">${barHtml}</td>
-               <td><span class="score-text" style="color:#111;">${subjTotal ? subjGr : '-'}</span></td></tr>`;
+               <td><span class="score-text" style="color:#111;">${sj.grade || '-'}</span></td></tr>`;
     });
 
     html += `</tbody></table>
@@ -1977,23 +1998,11 @@ function buildBoardReportCard(studentsChunk, selectedSubjectsList) {
   let html = '';
   
   studentsChunk.forEach(item => {
-    const stu = item.student, subjectsDict = item.subjects, className = item.className;
-    const sortedSetups = item.matchedSetups.sort((a,b) => new Date(a.createdAt) - new Date(b.createdAt));
+    const stu = item.student, className = item.className;
+    const sortedSetups = byDate(item.matchedSetups);
     
-   let grandTotal = 0; let grandMax = 0;
     const activeSubjects = getStudentActiveSubjects(item, selectedSubjectsList);
-    activeSubjects.forEach(subName => { 
-        sortedSetups.forEach(setup => {
-            const termData = subjectsDict[subName] ? (subjectsDict[subName][setup._id] || {}) : {}; 
-            setup.assessments.forEach(a => { 
-                if (termData[a.name] && termData[a.name].status === 'present') { grandTotal += Number(termData[a.name].obtained || 0); } 
-                grandMax += getSubMax(a, subName); 
-            }); 
-        }); 
-    });
-    
-    const finalGr = getGradeInfo(grandTotal, grandMax).g; 
-    const finalPerc = grandMax > 0 ? ((grandTotal/grandMax)*100).toFixed(1) : 0;
+    const { total: grandTotal, max: grandMax, perc: finalPerc, grade: finalGr } = grandOf(item, activeSubjects, sortedSetups);
 
     html += `<div class="rc-page"><div class="inner-border">
       <div class="header">
@@ -2011,7 +2020,7 @@ function buildBoardReportCard(studentsChunk, selectedSubjectsList) {
         </div>
         <div style="flex:1; text-align:right;">
             CLASS/SEC: ${escH(className)}<br><br>
-            ROLL NO: ${escH(stu.autoSerial || stu.rollNo || '—')}<br><br>
+            ROLL NO: ${escH(stu.rollNo || stu.autoSerial || '—')}<br><br>
             D.O.B: ${stu.dateOfBirth ? new Date(stu.dateOfBirth).toLocaleDateString('en-GB') : '—'}
         </div>
       </div>
@@ -2020,7 +2029,6 @@ function buildBoardReportCard(studentsChunk, selectedSubjectsList) {
           sortedSetups.forEach(setup => { html += `<th colspan="${setup.assessments.length + 2}">${escH(setup.termName)}</th>`; });
     html += `</tr><tr>`;
           sortedSetups.forEach(setup => { 
-              let termMaxTotal = 0; 
               setup.assessments.forEach(a => { 
                   html += `<th>${escH(a.name)}<br>(${a.maxMarks})</th>`; 
               }); 
@@ -2031,26 +2039,12 @@ function buildBoardReportCard(studentsChunk, selectedSubjectsList) {
     activeSubjects.forEach(subName => {
       html += `<tr><td class="subj-col">${escH(subName)}</td>`;
       sortedSetups.forEach(setup => {
-        let termTotal = 0, termMax = 0; 
-        const termData = subjectsDict[subName] ? (subjectsDict[subName][setup._id] || {}) : {}; 
-        
+        const t = termScore(item, setup, subName);
         setup.assessments.forEach(a => {
-          const aMax = getSubMax(a, subName);
-          const markObj = termData[a.name];
-          if (markObj && markObj.status === 'present') { 
-              const val = Number(markObj.obtained || 0); 
-              termTotal += val; 
-              html += `<td>${val}${aMax !== a.maxMarks ? `<span style="font-size:10px; color:#888;">/${aMax}</span>` : ''}</td>`; 
-          } else if (markObj) { 
-              html += `<td>${markObj.status === 'absent' ? 'AB' : 'M'}</td>`; 
-          } else { 
-              html += `<td></td>`; 
-          }
-          termMax += aMax;
+          const c = t.cells[a.name];
+          html += c.text === '' ? `<td></td>` : `<td>${c.text}${c.special && c.max ? `<span style="font-size:10px; color:#888;">/${c.max}</span>` : ''}</td>`;
         });
-        
-        const gradeObj = getGradeInfo(termTotal, termMax); 
-        html += `<td class="summary-row">${termTotal || ''}</td><td class="summary-row">${termTotal ? gradeObj.g : ''}</td>`;
+        html += `<td class="summary-row">${t.show}</td><td class="summary-row">${t.grade}</td>`;
       });
       html += `</tr>`;
     });
@@ -2077,7 +2071,7 @@ function buildBoardReportCard(studentsChunk, selectedSubjectsList) {
 
 /* ================= UTILS ================= */
 function getVal(id){ var el = document.getElementById(id); return el ? (el.value||'').trim() : ''; }
-function setVal(id,v){ document.getElementById(id).value = v || ''; }
+function setVal(id,v){ var el = document.getElementById(id); if (el) el.value = v || ''; }      // (a staff login without exam rights sees a message instead of the page)
 function escH(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 function escAttr(s){ return escH(s).replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
 var _tt;

@@ -140,7 +140,7 @@
             content: '';
             position: absolute;
             top: 15px;
-            left: 50%;
+            left: -50%;
             width: 100%;
             height: 2px;
             background: #e0e0e0;
@@ -551,10 +551,9 @@
         </div>
     </div>
 
+    <!-- the server address comes from here: this page had its own copy of the live address, so a test on a laptop registered schools on the live server -->
+    <script src="js/config-v2.js"></script>
     <script>
-        // API Configuration
-        const API_BASE_URL = 'https://institution-backend-kkw8.onrender.com/api';
-
         // State-District Mapping
         const stateDistrictMap = {
             'Uttarakhand': [
@@ -754,8 +753,6 @@ const formData = {
     }
 };
 
-    console.log('Sending registration data:', formData); // For debugging
-
     try {
         const response = await fetch(`${API_BASE_URL}/auth/register`, {
             method: 'POST',
@@ -776,8 +773,6 @@ const formData = {
     // ✅ persist safely
     localStorage.setItem("pendingInstitutionCode", institutionCode);
 
-    console.log("Saved institutionCode:", institutionCode);
-
     document.getElementById("otpEmail").textContent = formData.contacts.email;
     showSuccess(data.message);
     updateStep(2);
@@ -792,7 +787,8 @@ const formData = {
 
 
 
-// Step 2: Verify OTP (THIS IS MISSING!)
+// Step 2: Verify OTP
+let setupToken = '';
 document.getElementById('verifyOtpBtn').addEventListener('click', async () => {
     const otp = document.getElementById('otp').value.trim();
 
@@ -813,6 +809,7 @@ document.getElementById('verifyOtpBtn').addEventListener('click', async () => {
         const data = await response.json();
 
         if (data.success) {
+            setupToken = data.setupToken || '';   // proof that the OTP was entered here; needed to set the first password
             showSuccess(data.message);
             document.getElementById('displayInstitutionCode').textContent = institutionCode;
             updateStep(3);
@@ -873,7 +870,7 @@ document.getElementById('verifyOtpBtn').addEventListener('click', async () => {
                 const response = await fetch(`${API_BASE_URL}/auth/set-password`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ institutionCode, password, confirmPassword })
+                    body: JSON.stringify({ institutionCode, password, confirmPassword, setupToken })
                 });
 
                 const data = await response.json();

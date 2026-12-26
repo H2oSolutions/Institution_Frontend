@@ -101,7 +101,8 @@ function aPut(path, body, code) {
   return apiPut(EXP + path, payload, true);
 }
 function aDel(path, code) {
-  return apiDelete(EXP + path + (code ? qs({ deleteCode: code }) : ''), true);
+  // in a header, not in the address: addresses are written into the server's logs
+  return apiDelete(EXP + path, true, code ? { 'x-delete-code': code } : undefined);
 }
 
 /* ──────────────────── delete-code (shared with Fee) ──────────────────── */
@@ -113,7 +114,7 @@ function getDeleteCode() {
     var ov = document.createElement('div');
     ov.className = 'ov';
     ov.innerHTML = '<div class="md" role="dialog" aria-modal="true" aria-labelledby="dc-t" style="max-width:380px">' +
-      '<h3 id="dc-t">🔒 Edit / delete protection</h3>' +
+      '<h3 id="dc-t">🔒 Security code</h3>' +
       '<p class="sub">Enter your code to change or reverse this entry.</p>' +
       '<input class="in" id="dc-in" type="password" autocomplete="off" aria-label="Protection code">' +
       '<div class="acts" style="margin-top:16px"><button class="btn ghost" type="button" id="dc-no">Cancel</button><button class="btn" type="button" id="dc-ok">Confirm</button></div></div>';
@@ -132,10 +133,14 @@ function getDeleteCode() {
 function codeFailed(e) {
   var m = (e && e.message) ? String(e.message) : '';
   if (
-    /incorrect code|delete_code_required|protection code|too many incorrect/i.test(m) ||
+    /incorrect code|delete_code_required|(protection|security) code|too many incorrect/i.test(m) ||
     (e && (e.status === 428 || e.status === 429 || e.code === 'DELETE_CODE_REQUIRED'))
   ) {
     _code = undefined;
+  }
+  if (e && e.status === 428) {      // the code was switched on after this page was opened
+    if (S.me) S.me.deleteProtection = true;
+    e.message = 'A security code is needed now. Please try again.';
   }
 }
 
@@ -559,11 +564,10 @@ function loadDueEntries() {
     S.dueEntRows = r.data || [];
     var tot = (r.totals && r.totals.due) || 0;
     $('due-ent-sub').textContent = S.dueEntRows.length
-      ? S.dueEntRows.length + ' due entr' + (S.dueEntRows.length === 1 ? 'y' : 'ies') + ' · ' + inr(tot) + (r.scope === 'mine' ? ' · only the entries you made' : '')
+      ? S.dueEntRows.length + (r.pagination && r.pagination.totalRecords > S.dueEntRows.length ? ' of ' + r.pagination.totalRecords : '') + ' due entr' + (S.dueEntRows.length === 1 ? 'y' : 'ies') + ' · ' + inr(tot) + (r.scope === 'mine' ? ' · only the entries you made' : '')
       : 'Every due entry (one-time and automatic) made in this month.';
     $('due-ent-table').innerHTML = S.dueEntRows.length
-      ? '<table><thead><tr><th>Sr. No.</th><th>Date</th><th>Head</th><th>Description</th><th>Type</th><th class="n">Amount</th><th>Advised by</th><th>Entered by</th><th>Remarks</th><th class="no-print"></th></tr></thead><tbody>' +
-        S.dueEntRows.map(entRowHtml).join('') + '</tbody></table>'
+      ? entTableHtml(S.dueEntRows)
       : emptyBox('No dues entered in ' + monthLabel(m), 'Use “+ Add due” above, or pick another month.');
   }).catch(function (e) { if (my !== S.dueEntReq) return; $('due-ent-table').innerHTML = emptyBox('Could not load the dues', errMsg(e)); });
 }
@@ -603,7 +607,6 @@ function renderDue() {
   });
 
   var todayStr = todayYmd();
-  var monShort = monthLabel(S.dueMonth).split(' ')[0].slice(0, 3);
 
   $('due-table').innerHTML = '<table><thead><tr><th>Head &amp; Due details</th><th class="n">Previous balance</th><th class="n">Due</th><th class="n">Paid</th><th class="n">Balance</th><th>Status</th><th class="no-print"></th></tr></thead><tbody>' +
     rows.map(function (r) {
@@ -612,7 +615,7 @@ function renderDue() {
       if (r.dueItems && r.dueItems.length) {
         itemsHtml = '<div style="margin-top:6px;display:flex;flex-direction:column;gap:5px">' + r.dueItems.map(function (it) {
           var dYmd = it.dueDate ? ymd(it.dueDate) : '';
-          var dStr = dYmd ? (Number(dYmd.slice(8, 10)) + ' ' + monShort) : '';
+          var dStr = dYmd ? (Number(dYmd.slice(8, 10)) + ' ' + monthLabel(dYmd.slice(0, 7)).slice(0, 3)) : '';
           var overdue = !isSettled && dYmd && dYmd < todayStr;
           var badge = dStr
             ? (overdue
@@ -681,6 +684,18 @@ function renderSchedulesTable() {
         '<td>' + esc(s.remark || '–') + '</td>' +
         '<td class="keep no-print"><div class="acts-row" style="justify-content:flex-end">' + acts + '</div></td></tr>';
     }).join('') + '</tbody></table>';
+}
+
+/* Choices for an edit form. The value saved in the entry is always one of them: when it was missing (an
+   inactive head, no "advised by") the browser showed the first name of the list and saved that one. */
+function choices(active, all, id, savedName) {
+  var out = active.map(function (x) { return { v: x._id, t: x.name }; });
+  if (!id) return [{ v: '', t: '— none —' }].concat(out);
+  if (!byId(active, id)) {
+    var x = byId(all, id);
+    out.unshift({ v: id, t: (x ? x.name : savedName || 'Deleted') + (x ? ' (inactive)' : ' (deleted)') });
+  }
+  return out;
 }
 
 function openOneTimeDueModal(presetHeadId) {
@@ -773,7 +788,7 @@ function editSchedule(id) {
   var s = byId(S.dueSchedules || [], id);
   if (!s) return;
   var fields = [
-    { key: 'headId', label: 'Head', type: 'select', value: s.headId, options: S.heads.map(function (h) { return { v: h._id, t: h.name }; }) },
+    { key: 'headId', label: 'Head', type: 'select', value: s.headId, options: choices(S.heads, S.headsAll, s.headId, s.headName) },
     { key: 'description', label: 'Description', value: s.description },
     { key: 'amount', label: 'Monthly amount (₹)', value: s.amount },
     { key: 'dueDay', label: 'Monthly due date (1–31)', type: 'number', min: 1, max: 31, value: s.dueDay },
@@ -867,6 +882,13 @@ function fillPayForm() {
   $('p-date-wrap').hidden = !isOwner();
   $('p-date').max = todayYmd();
   syncPayForm();
+}
+
+// the top of a printed list: the school, what the list is, for when and by whom
+function printHead(title, detail) {
+  var school = S.me && S.me.schoolName;
+  return (school ? '<div style="font-size:13px;font-weight:700">' + esc(school) + '</div>' : '') +
+    '<h2 style="font-size:18px">' + esc(title) + '</h2><div class="hint">' + esc(detail) + '</div>';
 }
 
 function whoAmI() {
@@ -1133,13 +1155,16 @@ function renderEntries(r) {
     $('ent-pager').innerHTML = '';
     return;
   }
-  $('ent-table').innerHTML = '<table><thead><tr><th>Sr. No.</th><th>Date</th><th>Head</th><th>Description</th><th>Type</th><th class="n">Amount</th><th>Advised by</th><th>Entered by</th><th>Remarks</th><th class="no-print"></th></tr></thead><tbody>' +
-    S.entRows.map(entRowHtml).join('') + '</tbody></table>';
+  $('ent-table').innerHTML = entTableHtml(S.entRows);
   $('ent-pager').innerHTML = '<span>Page ' + S.ent.page + ' of ' + S.ent.pages + '</span><span>' +
     '<button class="btn ghost sm" type="button" data-act="ent-prev"' + (S.ent.page <= 1 ? ' disabled' : '') + '>← Newer</button> ' +
     '<button class="btn ghost sm" type="button" data-act="ent-next"' + (S.ent.page >= S.ent.pages ? ' disabled' : '') + '>Older →</button></span>';
 }
 
+function entTableHtml(rows) {
+  return '<table><thead><tr><th>Sr. No.</th><th>Date</th><th>Head</th><th>Description</th><th>Type</th><th class="n">Amount</th><th>Advised by</th><th>Entered by</th><th>Remarks</th><th class="no-print"></th></tr></thead><tbody>' +
+    rows.map(entRowHtml).join('') + '</tbody></table>';
+}
 // one row of the payment list / dues list
 function entRowHtml(e) {
   var rev = e.status === 'reversed';
@@ -1195,10 +1220,10 @@ function anyEntry(id) { return byId(S.entRows || [], id) || byId(S.dueEntRows ||
 function editEntry(id) {
   var e = anyEntry(id); if (!e) return;
   var fields = [{ key: 'description', label: 'Description', value: e.description || '' }, { key: 'amount', label: 'Amount (₹)', value: e.amount }];
-  fields.push({ key: 'headId', label: 'Head', type: 'select', value: e.headId, options: S.heads.map(function (h) { return { v: h._id, t: h.name }; }) });
+  fields.push({ key: 'headId', label: 'Head', type: 'select', value: e.headId, options: choices(S.heads, S.headsAll, e.headId, e.headName) });
   if (e.type === 'paid') fields.push({ key: 'mode', label: 'Mode', type: 'select', value: e.mode || 'cash', options: ['cash', 'bank', 'upi', 'cheque', 'other'].map(function (m) { return { v: m, t: m.toUpperCase() }; }) });
   if (e.type === 'due') fields.push({ key: 'forMonth', label: 'For month', type: 'month', value: e.forMonth || '' });
-  if (e.type !== 'due' && S.advisors.length) fields.push({ key: 'advisedById', label: 'Advised by', type: 'select', value: e.advisedById || '', options: S.advisors.map(function (a) { return { v: a._id, t: a.name }; }) });
+  if (e.type !== 'due' && S.advisors.length) fields.push({ key: 'advisedById', label: 'Advised by', type: 'select', value: e.advisedById || '', options: choices(S.advisors, S.advisorsAll, e.advisedById, e.advisedByName) });
   fields.push({ key: 'reference', label: 'Bill / transaction no.', value: e.reference || '' });
   fields.push({ key: 'remark', label: 'Remarks', type: 'textarea', value: e.remark || '' });
   var origBy = e.enteredBy.kind === 'system' ? 'Admin' : e.enteredBy.name;
@@ -1284,15 +1309,24 @@ TAB_LOADERS[4] = function () {
       $('l-head').innerHTML = '<option value="">All heads (My entries summary)</option>';
       $('l-head').value = '';
     }
+    if (S.wantHead && all) {
+      S.ledView = 'head';
+      $('l-head').value = S.wantHead; S.wantHead = '';
+      markLedView();
+      return openHeadLedger();
+    }
     setLedView(S.ledView);
   }).catch(function (e) { toast(errMsg(e), 'error'); });
 };
 
+function markLedView() {
+  var btns = document.querySelectorAll('#led-view button');
+  for (var i = 0; i < btns.length; i++) btns[i].setAttribute('aria-pressed', btns[i].dataset.view === S.ledView ? 'true' : 'false');
+  $('l-head-wrap').hidden = S.ledView !== 'head';
+}
 function setLedView(v) {
   S.ledView = v;
-  var btns = document.querySelectorAll('#led-view button');
-  for (var i = 0; i < btns.length; i++) btns[i].setAttribute('aria-pressed', btns[i].dataset.view === v ? 'true' : 'false');
-  $('l-head-wrap').hidden = v !== 'head';
+  markLedView();
   loadLedger();
 }
 
@@ -1348,8 +1382,7 @@ function detailLine(r) { return [r.mode ? r.mode.toUpperCase() : '', r.reference
 function renderLedger() {
   var d = S.ledData, html = '';
   var isSingleHead = S.ledView === 'head' && d && d.head;
-  $('l-print-head').innerHTML = '<h2 style="font-size:18px">Expense ledger</h2><div class="hint">' +
-    esc(isSingleHead ? d.head.name + ' · ' : '') + esc(periodText()) + ' · Printed by ' + esc(whoAmI()) + '</div>';
+  $('l-print-head').innerHTML = printHead('Expense ledger', (isSingleHead ? d.head.name + ' · ' : '') + periodText() + ' · Printed by ' + whoAmI());
 
   if (isSingleHead) {
     var c = d.totals.closing, lr = ledgerRows(d);
@@ -1407,7 +1440,7 @@ function renderLedger() {
       (d.groups.length ? '<div class="tw"><table><thead><tr><th>Recorded by</th><th class="n">Entries</th><th class="n">Paid</th><th class="n">Adjusted</th><th class="n">Dues entered</th><th class="n">Cash</th><th class="n">Bank</th><th class="n">UPI</th><th class="n">Cheque / other</th><th class="n">Reversed</th><th class="no-print"></th></tr></thead><tbody>' +
         d.groups.map(function (g) {
           var gName = g.kind === 'system' ? 'Admin' : g.name;
-          var gSub = (g.kind === 'admin' || g.kind === 'system') ? 'Auto rule' : esc(g.designation || 'Staff');
+          var gSub = g.kind === 'system' ? 'Auto rule' : g.kind === 'admin' ? 'Owner' : esc(g.designation || 'Staff');
           return '<tr><td class="keep"><b>' + esc(gName) + '</b><span class="sm-t">' + gSub + '</span></td><td class="n">' + g.entries + '</td><td class="n"><b>' + num(g.paid) + '</b></td><td class="n">' + num(g.adjustment) + '</td><td class="n">' + num(g.due) + '</td>' +
             '<td class="n">' + num(g.byMode.cash) + '</td><td class="n">' + num(g.byMode.bank) + '</td><td class="n">' + num(g.byMode.upi) + '</td><td class="n">' + num(g.byMode.cheque + g.byMode.other) + '</td><td class="n">' + g.reversed + '</td>' +
             '<td class="keep no-print"><button class="btn ghost sm" type="button" data-act="cash-drill" data-key="' + esc(g.key) + '">View entries</button></td></tr>';
@@ -1456,7 +1489,7 @@ function printLedger() {
 function printDue() {
   var panel = $('tab2');
   if ($('due-print-head')) {
-    $('due-print-head').innerHTML = '<h2 style="font-size:18px">Expenses due · ' + esc(monthLabel(S.dueMonth)) + '</h2><div class="hint">Printed by ' + esc(whoAmI()) + ' on ' + esc(fmtDT(new Date())) + '</div>';
+    $('due-print-head').innerHTML = printHead('Expenses due · ' + monthLabel(S.dueMonth), 'Printed by ' + whoAmI() + ' on ' + fmtDT(new Date()));
   }
   panel.classList.add('printing');
   var done = function () { panel.classList.remove('printing'); window.removeEventListener('afterprint', done); };
@@ -1515,7 +1548,7 @@ function exportExcel() {
     headerRows(ws, 'Cash book', periodText());
     ws.addRow(['Recorded by', 'Role', 'Entries', 'Paid', 'Adjusted', 'Dues entered', 'Cash', 'Bank', 'UPI', 'Cheque / other', 'Reversed']);
     d.groups.forEach(function (g) {
-      ws.addRow([safeCell(g.kind === 'system' ? 'Admin' : g.name), (g.kind === 'admin' || g.kind === 'system') ? 'Auto rule' : safeCell(g.designation || 'Staff'), g.entries, g.paid, g.adjustment, g.due, g.byMode.cash, g.byMode.bank, g.byMode.upi, g.byMode.cheque + g.byMode.other, g.reversed]);
+      ws.addRow([safeCell(g.kind === 'system' ? 'Admin' : g.name), g.kind === 'system' ? 'Auto rule' : g.kind === 'admin' ? 'Owner' : safeCell(g.designation || 'Staff'), g.entries, g.paid, g.adjustment, g.due, g.byMode.cash, g.byMode.bank, g.byMode.upi, g.byMode.cheque + g.byMode.other, g.reversed]);
     });
     boldHeader(ws, 6, [24, 18, 10, 14, 14, 14, 12, 12, 12, 14, 10]);
     label = 'cash-book';
@@ -1605,12 +1638,25 @@ function exportDueReport() {
 }
 
 function printEntries() {
-  var panel = $('tab3');
-  $('e-print-head').innerHTML = '<h2 style="font-size:18px">Expense entries</h2><div class="hint">' + esc(entPeriodText()) + ' · Printed by ' + esc(whoAmI()) + '</div>';
-  panel.classList.add('printing');
-  var done = function () { panel.classList.remove('printing'); window.removeEventListener('afterprint', done); };
-  window.addEventListener('afterprint', done);
-  window.print();
+  var panel = $('tab3'), btn = $('e-print');
+  setBtnLoading(btn, true, 'Preparing…');
+  fetchAllEntries(entFilters()).then(function (res) {
+    setBtnLoading(btn, false);
+    if (!res.rows.length) { toast('There is nothing to print for this period', 'error'); return; }
+    var table = $('ent-table'), pager = $('ent-pager'), onScreen = table.innerHTML, pagerHtml = pager.innerHTML;
+    // all entries of the period: the screen shows 15 at a time
+    table.innerHTML = entTableHtml(res.rows);
+    pager.innerHTML = '';
+    $('e-print-head').innerHTML = printHead('Expense entries', entPeriodText() + ' · ' + res.rows.length + ' entr' + (res.rows.length === 1 ? 'y' : 'ies') +
+      (res.truncated ? ' (only the newest 5,000)' : '') + ' · Printed by ' + whoAmI());
+    panel.classList.add('printing');
+    var done = function () {
+      panel.classList.remove('printing'); window.removeEventListener('afterprint', done);
+      table.innerHTML = onScreen; pager.innerHTML = pagerHtml;
+    };
+    window.addEventListener('afterprint', done);
+    window.print();
+  }).catch(function (e) { setBtnLoading(btn, false); toast(errMsg(e), 'error'); });
 }
 
 /* ---- Expenses Due: quick month buttons ---- */
@@ -1954,15 +2000,8 @@ var ACTIONS = {
     }, 200);
   },
   'open-head-ledger': function (el) {
+    S.wantHead = el.dataset.id;     // opened by the tab itself as soon as its list of heads is there
     switchTab(4);
-    setTimeout(function () {
-      S.ledView = 'head';
-      $('l-head').value = el.dataset.id;
-      var btns = document.querySelectorAll('#led-view button');
-      for (var i = 0; i < btns.length; i++) btns[i].setAttribute('aria-pressed', btns[i].dataset.view === 'head' ? 'true' : 'false');
-      $('l-head-wrap').hidden = false;
-      openHeadLedger();
-    }, 150);
   },
   'ledger-all-heads': function () {
     $('l-head').value = '';

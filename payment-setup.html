@@ -9,6 +9,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <script src="js/config-v2.js"></script>
 <script src="js/api.js"></script>
+<script src="js/security-code.js"></script>
 <style>
 :root{
   --brand:#6366f1;--brand2:#8b5cf6;
@@ -119,14 +120,14 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:#f1f5f9;color:var(--t
     <!-- Info box -->
     <div class="ps-info">
       <div class="ps-info-title">ℹ️ How it works</div>
-      <p>Parents pay fees through the HelloSchool app. The fee amount is automatically transferred to your registered bank account or UPI ID. A small platform fee (₹1 + 2% of fee amount) is added to parents' payment to cover processing costs — you receive the full fee amount.</p>
+      <p>Parents pay fees in the HelloSchool app. The money first comes to HelloSchool's payment account (Easebuzz), and HelloSchool sends your fees to the bank account or UPI ID you save here. You get the full fee: the online charge is paid by the parent on top of it (₹0.99 with UPI; with a card or net banking also the bank's charge).</p>
     </div>
 
     <!-- Success view (shown after already set up) -->
     <div class="ps-form-card ps-success" id="successView">
       <div class="ps-success-icon">✅</div>
       <h2>Payment Setup Complete!</h2>
-      <p>Parents can now pay fees online through the HelloSchool app. Payments will be transferred to your registered account automatically.</p>
+      <p>Parents can pay fees online in the HelloSchool app. HelloSchool sends your fees to this account:</p>
       <div id="existingDetails" style="background:#f8fafc;border-radius:10px;padding:16px;width:100%;margin-top:8px;text-align:left"></div>
       <button onclick="showUpdateForm()" style="margin-top:16px;background:#f1f5f9;border:1.5px solid #e2e8f0;border-radius:9px;padding:10px 20px;font-family:inherit;font-size:13px;font-weight:800;cursor:pointer;color:#475569">Update Payment Details</button>
     </div>
@@ -141,7 +142,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:#f1f5f9;color:var(--t
 
       <div class="ps-form-card">
         <div class="ps-form-title" id="formTitle">Bank Account Details</div>
-        <div class="ps-form-sub" id="formSub">Fees will be transferred to this bank account within 1-2 business days.</div>
+        <div class="ps-form-sub" id="formSub">HelloSchool sends your online fees to this bank account.</div>
 
         <!-- Common fields -->
         <div class="ps-form-group">
@@ -185,7 +186,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:#f1f5f9;color:var(--t
 
         <div class="ps-security">
   <div class="ps-security-icon">🔒</div>
-  <p>Your payment details are securely stored and processed by <strong>Easebuzz</strong>. HelloSchool never stores your full bank account number. Transfers are powered by <strong>Easebuzz InstaCollect</strong>, an RBI-regulated payment system.</p>
+  <p>Parents pay on the secure page of <strong>Easebuzz</strong>. The account saved here is only used to send your fees to you. After saving, only its last 4 digits are shown, and changing it needs your security code.</p>
 </div>
       </div>
     </div>
@@ -207,8 +208,11 @@ function toast(msg, isErr = false) {
   t.textContent = msg;
   t.style.background = isErr ? '#ef4444' : '#1e293b';
   t.classList.add('show');
-  setTimeout(() => t.classList.remove('show'), 3000);
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.remove('show'), isErr ? 5000 : 3000);
 }
+
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
 // ── Load current status ────────────────────────────────────────────────────
 async function loadStatus() {
@@ -222,9 +226,10 @@ async function loadStatus() {
       showSuccessView(res.data);
     }
   } catch (e) {
-    document.getElementById('loadingState').style.display = 'none';
-    document.getElementById('mainContent').style.display  = 'block';
-    // If 404 or error, just show the setup form (new institution)
+    // not "Setup required": the school may have saved its account long ago
+    document.getElementById('loadingState').innerHTML =
+      '<p style="color:#ef4444;font-weight:700;margin-bottom:12px">' + esc(e.message) + '</p>' +
+      '<button onclick="location.reload()" style="background:#6366f1;color:#fff;border:none;border-radius:9px;padding:10px 20px;font-family:inherit;font-weight:800;cursor:pointer">Try again</button>';
   }
 }
 
@@ -247,11 +252,11 @@ function showSuccessView(data) {
       </div>
       <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #f1f5f9;font-size:13px">
         <span style="color:#94a3b8;font-weight:600">Account</span>
-        <span style="color:#0f172a;font-weight:700;font-family:'JetBrains Mono',monospace">${data.bankAccountLast4 || '****'}</span>
+        <span style="color:#0f172a;font-weight:700;font-family:'JetBrains Mono',monospace">${esc(data.bankAccountLast4 || '****')}</span>
       </div>
       <div style="display:flex;justify-content:space-between;padding:6px 0;font-size:13px">
         <span style="color:#94a3b8;font-weight:600">IFSC</span>
-        <span style="color:#0f172a;font-weight:700;font-family:'JetBrains Mono',monospace">${data.ifsc || '—'}</span>
+        <span style="color:#0f172a;font-weight:700;font-family:'JetBrains Mono',monospace">${esc(data.ifsc || '—')}</span>
       </div>
     ` : `
       <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #f1f5f9;font-size:13px">
@@ -260,7 +265,7 @@ function showSuccessView(data) {
       </div>
       <div style="display:flex;justify-content:space-between;padding:6px 0;font-size:13px">
         <span style="color:#94a3b8;font-weight:600">UPI ID</span>
-        <span style="color:#0f172a;font-weight:700;font-family:'JetBrains Mono',monospace">${data.upiId || '—'}</span>
+        <span style="color:#0f172a;font-weight:700;font-family:'JetBrains Mono',monospace">${esc(data.upiId || '—')}</span>
       </div>
     `}
   `;
@@ -282,8 +287,8 @@ function switchTab(tab) {
     ? 'Bank Account Details'
     : 'UPI Payment Details';
   document.getElementById('formSub').textContent = tab === 'bank'
-    ? 'Fees will be transferred to this bank account within 1-2 business days.'
-    : 'Fees will be transferred to this UPI ID instantly.';
+    ? 'HelloSchool sends your online fees to this bank account.'
+    : 'HelloSchool sends your online fees to this UPI ID.';
 }
 
 // ── Submit ─────────────────────────────────────────────────────────────────
@@ -292,13 +297,13 @@ async function submitSetup() {
   const pan       = document.getElementById('pan').value.trim().toUpperCase();
 
   if (!legalName) { toast('Legal name is required', true); return; }
-  if (!pan || pan.length !== 10) { toast('Enter a valid 10-digit PAN number', true); return; }
+  if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) { toast('Please check the PAN (5 letters, 4 digits, 1 letter)', true); return; }
 
   const body = { paymentMethod: currentTab, legalName, pan };
 
   if (currentTab === 'bank') {
-    const accNo  = document.getElementById('accountNumber').value.trim();
-    const accNo2 = document.getElementById('accountNumberConfirm').value.trim();
+    const accNo  = document.getElementById('accountNumber').value.replace(/\s/g, '');
+    const accNo2 = document.getElementById('accountNumberConfirm').value.replace(/\s/g, '');
     const ifsc   = document.getElementById('ifsc').value.trim().toUpperCase();
 
     if (!accNo)                  { toast('Bank account number is required', true); return; }
@@ -321,38 +326,20 @@ async function submitSetup() {
   text.textContent = '⏳ Setting up...';
 
  try {
-    const res = await apiPost(API_SETUP, body, true);
-    if (res.success) {
-      toast('✅ Payment setup complete!');
-      // Use POST response directly — avoids race condition where
-      // an immediate GET can still return isSetupComplete:false
-      // due to Render's cold-start / MongoDB propagation delay.
-      const displayData = {
-        isSetupComplete: true,
-        paymentMethod:   currentTab,
-        bankAccountLast4: currentTab === 'bank'
-          ? document.getElementById('accountNumber').value.slice(-4)
-          : null,
-        ifsc:  currentTab === 'bank'
-          ? document.getElementById('ifsc').value.toUpperCase()
-          : null,
-        upiId: currentTab === 'upi'
-          ? document.getElementById('upiId').value.trim()
-          : null,
-      };
-      showSuccessView(displayData);
-      setTimeout(() => { window.location.href = 'dashboard.html'; }, 2000);
-
-    } else {
-      toast(res.message || 'Setup failed', true);
-      btn.disabled     = false;
-      text.textContent = '✅ Save & Enable Online Payments';
-    }
+    // a saved account is changed only with the owner's security code
+    await withSecurityCode(code => apiPost(API_SETUP, securityCodeBody(body, code), true));
+    toast('✅ Saved');
+    showSuccessView({
+      paymentMethod:    currentTab,
+      bankAccountLast4: currentTab === 'bank' ? body.bankAccountNumber.slice(-4).padStart(body.bankAccountNumber.length, '*') : null,
+      ifsc:  body.ifscCode || null,
+      upiId: body.upiId || null,
+    });
   } catch (e) {
     toast(e.message || 'Setup failed', true);
-    btn.disabled     = false;
-    text.textContent = '✅ Save & Enable Online Payments';
   }
+  btn.disabled     = false;
+  text.textContent = '✅ Save & Enable Online Payments';
 }
 
 loadStatus();

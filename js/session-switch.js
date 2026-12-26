@@ -80,8 +80,8 @@
     m.innerHTML = '<div class="hs-t">Current session</div><div class="hs-cur">&#128197; ' + esc(label(I.current)) + '</div>' +
       (opts.length ? opts.map(function (o) {
         return '<button type="button" data-s="' + esc(o.session) + '">' + (o.direction === 'next' ? 'Switch to ' : 'Switch back to ') + esc(o.label || label(o.session)) + ' &rarr;</button>';
-      }).join('') : '<div class="hs-none">' + esc(label(I.next)) + ' is not created yet. Create it on the Sessions page.</div>') +
-      '<a href="sessions.html">&#128197; Sessions page (create, promote) &rarr;</a>';
+      }).join('') : '<div class="hs-none">' + esc(label(I.next)) + ' is not created yet. Create it on the New Session page.</div>') +
+      '<a href="sessions.html">&#128197; New Session page (create, promote) &rarr;</a>';
     document.body.appendChild(m);
     var b = pill.getBoundingClientRect();
     m.style.top = (b.bottom + 8 + window.scrollY) + 'px';
@@ -102,6 +102,7 @@
     var I = INFO || {};
     var forward = session === I.next;
     var cur = I.current;
+    var fees = !I.fees || I.fees.inUse || I.fees.current;   // a school without fees sees nothing about dues
     var ov = document.createElement('div');
     ov.className = 'hs-ov';
     ov.innerHTML = '<div class="hs-box">' +
@@ -110,10 +111,10 @@
         ? '<p>' + esc(label(session)) + ' becomes the current session for the whole school (website and parent app).</p>' +
           '<ul><li>Promoted students move to their new class everywhere.</li>' +
           '<li>Students not promoted stay in ' + esc(label(cur)) + ' &mdash; promote them later, or make them inactive.</li>' +
-          '<li>Unpaid ' + esc(label(cur)) + ' fees show as old dues and can still be collected.</li></ul>' +
-          '<label class="hs-chk"><input type="checkbox" id="hs-notify" checked> Tell parents in the app about unpaid ' + esc(label(cur)) + ' fees</label>'
+          (fees ? '<li>Unpaid ' + esc(label(cur)) + ' fees show as old dues and can still be collected.</li>' : '') + '</ul>' +
+          (fees ? '<label class="hs-chk"><input type="checkbox" id="hs-notify" checked> Tell parents in the app about unpaid ' + esc(label(cur)) + ' fees</label>' : '')
         : '<p>' + esc(label(session)) + ' becomes the current session again. Every student goes back to their ' + esc(label(session)) +
-          ' class. Nothing is deleted: promotions and payments of ' + esc(label(cur)) + ' stay, and you can switch forward again.</p>') +
+          ' class. Nothing is deleted: promotions' + (fees ? ' and payments' : '') + ' of ' + esc(label(cur)) + ' stay, and you can switch forward again.</p>') +
       '<div style="font-size:12px;font-weight:800;color:#475569;text-transform:uppercase;letter-spacing:.04em">Owner\'s security code</div>' +
       '<input type="password" class="hs-code" id="hs-code" autocomplete="off">' +
       '<div class="hs-err" id="hs-err"></div>' +
@@ -163,7 +164,7 @@
       pill.onclick = function (ev) { openMenu(pill, ev); };
       if (opts.onInfo) opts.onInfo(I);
       return I;
-    }).catch(function () { el.innerHTML = ''; return null; });   // no fee module, or offline: no pill
+    }).catch(function () { el.innerHTML = ''; return null; });   // offline, or no permission: no pill
   }
 
   window.HSSession = {

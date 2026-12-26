@@ -1,35 +1,29 @@
-// students-bulk.js - COMPLETE VERSION WITH 3 NEW OPTIONAL FIELDS
+// students-bulk.js - Excel template, upload and its result window (Part 1 → Students)
 
-// Download Excel Template - ✅ UPDATED with 3 new columns
+// The first sheet is empty on purpose: example rows on it used to be uploaded as real students ("John Doe").
+// The examples and how to fill each column are on the second sheet; only the first sheet is read.
 function downloadStudentTemplate() {
+    const head = ['Name', 'Father Name', 'Mother Name', 'Mobile No', 'WhatsApp No', 'Date of Birth', 'Roll No', 'Admission No', 'Gender', 'Blood Group', 'Address'];
+    const width = [22, 22, 22, 15, 15, 15, 10, 15, 10, 13, 40].map(wch => ({ wch }));
     const wb = XLSX.utils.book_new();
-    
-    // ✅ UPDATED: Template now includes Mother Name, DOB, and Address
-    const templateData = [
-        ['Name', 'Father Name', 'Mother Name', 'Mobile No', 'WhatsApp No', 'DOB', 'Address'],
-        ['John Doe', 'Robert Doe', 'Jane Doe', '9876543210', '', '2010-05-15', '123 Main Street, City'],
-        ['Jane Smith', 'Michael Smith', 'Sarah Smith', '9876543211', '9876543299', '2011-08-20', '456 Park Avenue, Town'],
-        ['Alex Johnson', 'David Johnson', 'Mary Johnson', '9876543202', '', '2012-03-10', '789 Oak Road, Village']
-    ];
-    
-    const ws = XLSX.utils.aoa_to_sheet(templateData);
-    
-    // ✅ UPDATED: Column widths for 6 columns
-    ws['!cols'] = [
-        { wch: 20 },  // Name
-        { wch: 20 },  // Father Name
-        { wch: 20 },  // Mother Name
-        { wch: 15 },  // Mobile No
-        { wch: 15 },  // WhatsApp No (optional)
-        { wch: 15 },  // DOB
-        { wch: 40 }   // Address
-    ];
-    
+    const ws = XLSX.utils.aoa_to_sheet([head]);
+    ws['!cols'] = width;
     XLSX.utils.book_append_sheet(wb, ws, 'Students');
+    const ex = XLSX.utils.aoa_to_sheet([
+        head,
+        ['Aarav Joshi', 'Mohan Joshi', 'Sita Joshi', '9876543210', '', '15/08/2015', '7', 'A-101', 'Male', 'B+', 'Mall Road, Nainital'],
+        ['Bina Rawat', 'Hari Rawat', '', '9876543211', '9876543299', '05/04/2014', '', '', 'Female', '', ''],
+        [],
+        ['Needed: Name, Father Name, Mobile No. Everything else can stay empty.'],
+        ['Mobile No: 10 digits (with +91 or 0 in front is fine too).'],
+        ['WhatsApp No: only if it is different from the mobile number.'],
+        ['Date of Birth: day first, like 15/08/2015.'],
+        ['Fill the sheet "Students". This sheet is only an example and is not uploaded.'],
+    ]);
+    ex['!cols'] = width;
+    XLSX.utils.book_append_sheet(wb, ex, 'Example');
     XLSX.writeFile(wb, 'Student_Upload_Template.xlsx');
-    
-    console.log('✅ Template downloaded with 7 columns');
-    showSuccess('Template downloaded! Mother Name, WhatsApp No (only if different from mobile), DOB and Address are optional');
+    showSuccess('Template downloaded. Fill the sheet "Students"; the sheet "Example" shows how.');
 }
 
 // Handle Bulk Upload Form Submission
@@ -130,7 +124,13 @@ async function handleBulkUpload(e) {
     } catch (error) {
         hideLoading();
         console.error('💥 Bulk upload error:', error);
-        showError('Upload failed: ' + error.message);
+        // nobody could be added: show why, row by row (only "No valid students found" was shown)
+        const st = error.data && error.data.stats;
+        if (st && Array.isArray(st.errors) && st.errors.length) {
+            const sel = document.getElementById('bulk-class-select');
+            showBulkUploadResultsModal({ className: sel.options[sel.selectedIndex].text, total: st.total || st.errors.length, successful: 0,
+                failed: st.failed || st.errors.length, totalInClass: st.totalInClass != null ? st.totalInClass : '-', errors: st.errors, successMessage: '' });
+        } else showError('Upload failed: ' + error.message);
     }
     
     console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
@@ -188,11 +188,11 @@ function showBulkUploadResultsModal(results) {
             <div style="background: #d1fae5; padding: 16px; border-radius: 12px; border-left: 4px solid #10b981; margin-bottom: 20px;">
                 <div style="display: flex; align-items: center; gap: 8px; color: #065f46; font-weight: 600;">
                     <span style="font-size: 20px;">✅</span>
-                    <span>${results.successMessage}</span>
+                    <span>${escStu(results.successMessage)}</span>
                 </div>
                 ${results.successful > 0 ? `
                     <div style="margin-top: 12px; color: #047857; font-size: 14px;">
-                        ${results.successful} student${results.successful > 1 ? 's' : ''} successfully added to ${results.className}
+                        ${results.successful} student${results.successful > 1 ? 's' : ''} successfully added to ${escStu(results.className)}
                     </div>
                 ` : ''}
             </div>
@@ -214,8 +214,8 @@ function showBulkUploadResultsModal(results) {
                         <div style="display: flex; align-items: start; gap: 8px;">
                             <span style="color: #dc2626; font-weight: 700; font-size: 16px;">❌</span>
                             <div style="flex: 1;">
-                                <strong style="color: #991b1b;">Row ${rowNum}:</strong>
-                                <span style="color: #374151; margin-left: 8px;">${message}</span>
+                                <strong style="color: #991b1b;">Row ${escStu(rowNum)}:</strong>
+                                <span style="color: #374151; margin-left: 8px;">${escStu(message)}</span>
                             </div>
                         </div>
                     </div>
@@ -248,5 +248,3 @@ window.addEventListener('click', function(e) {
         closeUploadModal();
     }
 });
-
-console.log('✅ students-bulk.js loaded successfully with 3 new optional fields');

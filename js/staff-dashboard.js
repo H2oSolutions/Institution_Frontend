@@ -42,6 +42,7 @@ async function loadStaffDashboard() {
     } catch (error) {
         hideLoading();
         showError(error.message || 'Failed to load dashboard');
+        console.error('Staff dashboard:', error);
     }
 }
 
@@ -53,11 +54,8 @@ function ensureInstitutionCode(data) {
         if (institutionCode) localStorage.setItem('institutionCode', institutionCode);
     }
     
-    let accessLevel = localStorage.getItem('accessLevel');
-    if (!accessLevel) {
-        accessLevel = data.accessLevel || data.credential?.accessLevel || data.staff?.accessLevel || 'teacher';
-        localStorage.setItem('accessLevel', accessLevel);
-    }
+    // always from the server: the browser may still hold the level of whoever used it before
+    localStorage.setItem('accessLevel', data.accessLevel || data.credential?.accessLevel || data.staff?.accessLevel || 'teacher');
 }
 
 function displayStaffProfile(data) {
@@ -93,7 +91,7 @@ function displayStaffProfile(data) {
         displayAssignedClassesAndSubjects([]);
     }
     
-    displayPermissions(localStorage.getItem('accessLevel') || 'teacher');
+    displayPermissions();
 
     // ── Parse Additional Access Controls ──
     const addAccess = data.additionalAccess || (data.credential && data.credential.additionalAccess) || {};
@@ -156,6 +154,11 @@ function displayStaffProfile(data) {
         addExpensePermission(expPerms);
         addExpenseActionCard();
     }
+
+    const grid = document.querySelector('.actions-grid');
+    if (grid && !grid.querySelector('.action-card')) {
+        grid.innerHTML = '<p style="color:#64748b">Nothing on the website is switched on for your login. Your school admin can do that in Part 3 (Login Credentials).</p>';
+    }
 }
 
 function displayAssignedClassesAndSubjects(assignedClasses) {
@@ -207,29 +210,16 @@ function displayAssignedClassesAndSubjects(assignedClasses) {
     }
 }
 
-function displayPermissions(accessLevel) {
+/* What this login can really do. (The list used to come from the access level: "admin" showed "Full system
+   access", "Manage all staff" ... but the server gives a staff login only what is ticked in Part 3.) */
+function displayPermissions() {
     const container = document.getElementById('permissions-list');
     if (!container) return;
-    
     container.innerHTML = '';
-    let permissions = [];
-    
-    if (accessLevel === 'teacher') {
-        permissions = [{ icon: '👀', text: 'View assigned classes' }, { icon: '📚', text: 'View teaching subjects' }, { icon: '👥', text: 'View student information' }, { icon: '✅', text: 'Mark attendance' }];
-    } else if (accessLevel === 'coordinator') {
-        permissions = [{ icon: '👀', text: 'View assigned classes' }, { icon: '📚', text: 'View teaching subjects' }, { icon: '👥', text: 'View and manage students' }, { icon: '✅', text: 'Mark attendance' }, { icon: '📊', text: 'Generate reports' }, { icon: '📝', text: 'Update student records' }];
-    } else if (accessLevel === 'admin') {
-        permissions = [{ icon: '🔐', text: 'Full system access' }, { icon: '👥', text: 'Manage all staff' }, { icon: '📚', text: 'Manage all classes' }, { icon: '📖', text: 'Manage all subjects' }, { icon: '🎓', text: 'Manage all students' }, { icon: '📊', text: 'Access all reports' }];
-    }
-    
-    permissions.forEach((perm, index) => {
-        const item = document.createElement('div');
-        item.className = 'permission-item';
-        item.style.animationDelay = `${index * 0.05}s`;
-        item.style.animation = 'fadeInUp 0.4s ease-out';
-        item.innerHTML = `<span class="permission-icon">${perm.icon}</span><span class="permission-text">${perm.text}</span>`;
-        container.appendChild(item);
-    });
+    const item = document.createElement('div');
+    item.className = 'permission-item';
+    item.innerHTML = '<span class="permission-icon">📱</span><span class="permission-text">Your classes in the HelloSchool mobile app</span>';
+    container.appendChild(item);
 }
 
 function addFeePermission() {

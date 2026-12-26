@@ -266,7 +266,9 @@
     el.innerHTML = '<div class="fm-card"><div class="fm-empty"><div class="ei">&#8987;</div>Loading...</div></div>';
     FR.state = {};
     var url = API_FC + '/status?session=' + encodeURIComponent(session) + (classId ? '&classId=' + encodeURIComponent(classId) : '');
+    var mine = FR.listNo = (FR.listNo || 0) + 1;    // class changed again while this one was loading: only the last choice may fill the list
     return req('GET', url).then(function (res) {
+      if (mine !== FR.listNo) return;
       FR.data = (res.data || []).map(decorate);
       FR.meta = res.meta || null;
       window.feeStatusData = FR.data;  // used by the concession modal + tab switching
@@ -276,7 +278,7 @@
       if (!FR.data.length) {
         var nextEmpty = res.structure && FR.meta && FR.meta.position === 'next';
         el.innerHTML = '<div class="fm-card"><div class="fm-empty"><div class="ei">' + (res.structure ? '&#10003;' : '!') + '</div>' +
-          (nextEmpty ? 'No students in ' + esc(session) + ' yet. Promote students to ' + esc(session) + ' on the <a href="sessions.html">Sessions page</a> first.'
+          (nextEmpty ? 'No students in ' + esc(session) + ' yet. Promote students to ' + esc(session) + ' on the <a href="sessions.html">New Session page</a> first.'
             : res.structure ? 'No students found.' : 'No fee structure for ' + esc(session) + '. Go to Fee Setup (Tab 3) first.') + '</div></div>';
         return;
       }
@@ -291,6 +293,7 @@
         if (row) row.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
     }).catch(function (e) {
+      if (mine !== FR.listNo) return;
       el.innerHTML = '<div class="fm-card"><div class="fm-empty"><div class="ei">!</div>' + esc(e.message) + '</div></div>';
     });
   };
@@ -486,9 +489,10 @@
       if (el && stu) el.innerHTML = previousHtml(stu);
     }).catch(function () {
       var el = document.getElementById('fr-prev-' + sid);
-      if (el) el.innerHTML = '';
+      if (el) el.innerHTML = '<div class="fr-prev"><div class="fr-prev-title">&#128336; Earlier sessions</div><div class="fr-muted">Could not be loaded. <a href="javascript:void(0)" onclick="frLoadPrevious(\'' + sid + '\')">Try again</a></div></div>';
     }).then(function () { FR.prevLoading[sid] = false; });
   }
+  window.frLoadPrevious = loadPrevious;
 
   // Cancelled receipts stay on the student's account, so a receipt a parent brings back months later
   // can be found and explained (who cancelled it, when and why). They count for nothing.
@@ -978,7 +982,7 @@
       '.hr{text-align:right;font-size:9.5px;color:#64748b;line-height:1.5;white-space:nowrap}.hr b{color:#0f172a;font-size:10.5px}' +
       '.parts{padding:6px 14px;background:#f8fafc;border-bottom:1px solid #eef2f7;display:flex;flex-wrap:wrap;gap:2px 12px}.pc{font-size:10.5px;font-weight:700}.pc i{color:#94a3b8;font-style:normal;font-weight:600;font-size:9.5px}' +
       'table.fee{width:100%;border-collapse:collapse;margin-top:4px}table.fee th{text-align:left;font-size:8.5px;text-transform:uppercase;color:#94a3b8;padding:4px 6px;border-bottom:1.5px solid #0f172a}' +
-      'table.fee td{padding:4px 6px;border-bottom:1px solid #f1f5f9;vertical-align:top;font-size:11.5px}.c-sn{width:18px;color:#cbd5e1}.c-amt{text-align:right;white-space:nowrap;font-family:monospace;font-weight:800}' +
+      'table.fee td{padding:4px 6px;border-bottom:1px solid #f1f5f9;vertical-align:top;font-size:11.5px}.c-sn{width:18px;color:#cbd5e1}table.fee th.c-amt{text-align:right}.c-amt{text-align:right;white-space:nowrap;font-family:monospace;font-weight:800}' +
       '.cat{font-size:9px;color:#64748b;font-weight:600}.sub{font-size:9.5px;color:#64748b;margin-top:1px}' +
       'table.tot{margin:4px 14px 6px auto;width:62%;border-collapse:collapse}table.tot td{font-size:10.5px;padding:1px 6px;color:#64748b}table.tot td+td{text-align:right;font-family:monospace;font-weight:800;color:#1e293b}' +
       'table.tot tr.g td{border-top:1.5px solid #0f172a;color:#0f172a;font-weight:900;font-size:12px}table.tot tr.p td{color:#4f46e5;font-weight:900;font-size:12.5px}' +
@@ -1042,7 +1046,7 @@
       }).catch(function (e) {
         if (e && e.message === 'Cancelled') return;
         if (e && (e.message === 'Incorrect code' || e.message === 'DELETE_CODE_REQUIRED')) window._deleteCodeCache = undefined, _deleteCodeCache = undefined;
-        toast(e.message === 'DELETE_CODE_REQUIRED' ? 'Delete code required' : e.message, 'error');
+        toast(e.message === 'DELETE_CODE_REQUIRED' ? 'The security code is needed' : e.message, 'error');
       });
     };
   };
@@ -1261,7 +1265,7 @@
     }).join('');
     w.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Collection Report</title><style>body{font-family:Arial,sans-serif;font-size:11px;padding:16px}' +
       'table{width:100%;border-collapse:collapse}th,td{border:1px solid #cbd5e1;padding:4px 6px;text-align:left}th{background:#eef2ff}h2{margin:0 0 4px}.t{font-weight:900}</style></head><body>' +
-      '<h2>Collection Report</h2><div>' + esc(document.getElementById('rpt-from').value) + ' to ' + esc(document.getElementById('rpt-to').value) + ' &middot; ' + vis.length + ' receipts &middot; Total <b>' + rs(total) + '</b>' +
+      '<h2>' + (window.SCHOOL_NAME ? esc(window.SCHOOL_NAME) + ' &mdash; ' : '') + 'Collection Report</h2><div>' + esc(document.getElementById('rpt-from').value) + ' to ' + esc(document.getElementById('rpt-to').value) + ' &middot; ' + vis.length + ' receipts &middot; Total <b>' + rs(total) + '</b>' +
       (RPT.cancelled.length ? ' &middot; ' + RPT.cancelled.length + ' cancelled receipts not counted' : '') + '</div><br>' +
       '<table><thead><tr><th>#</th><th>Receipt No</th><th>Date</th><th>Type</th><th>Student</th><th>Class</th><th>Months</th><th>Amount</th><th>Mode</th><th>By</th></tr></thead><tbody>' + rows +
       '<tr class="t"><td colspan="7">TOTAL</td><td style="text-align:right">' + rs(total) + '</td><td colspan="2"></td></tr></tbody></table>' +
@@ -1759,7 +1763,7 @@
     var overlay = document.createElement('div');
     overlay.className = 'fr-ovl';
     overlay.innerHTML = '<div class="fr-dlg"><div class="fr-dlg-t">Make ' + esc(r.name) + ' active again?</div>' +
-      '<div class="fr-dlg-s">To collect the old dues. ' + esc(r.name) + ' will not be charged in ' + esc(ODUE.current || 'this session') + ' unless you add the student to it again (Sessions page).</div>' +
+      '<div class="fr-dlg-s">To collect the old dues. ' + esc(r.name) + ' will not be charged in ' + esc(ODUE.current || 'this session') + ' unless you add the student to it again (New Session page).</div>' +
       '<label class="fm-label">Reason</label><input class="fm-input" id="fr-act-reason" maxlength="300" placeholder="e.g. Parent came to pay the old dues">' +
       '<div class="fr-dlg-b"><button class="btn-secondary" id="fr-act-no">Cancel</button><button class="btn-primary" id="fr-act-yes">Make active</button></div></div>';
     document.body.appendChild(overlay);
@@ -2239,17 +2243,30 @@
       var tries = 0;
       (function attempt() {
         req('GET', API_FC + '/mode').then(function (res) {
+          window.SCHOOL_NAME = (res && res.data && res.data.schoolName) || '';
           resolve(res && res.data && res.data.mode === 'receipts' ? 'receipts' : 'legacy');
         }).catch(function (e) {
-          // 404 = a server without the new fee collection → the old screens are right
-          if (e && e.status !== 404 && e.status !== 401 && ++tries < 3) { setTimeout(attempt, 1000); return; }
-          if (e && e.status !== 404 && e.status !== 401 && typeof toast === 'function') {
-            toast('Could not check which fee screens this school uses. Showing the old screens - refresh the page to try again.', 'error');
-          }
-          resolve('legacy');
+          if (e && e.status === 404) { resolve('legacy'); return; }          // a server without the new fee collection
+          if (e && (e.status === 401 || e.status === 403)) return;            // logged out / module locked: the page says so itself
+          // No answer: never guess. The old screens would show every paid month as due (and could send
+          // reminders about it), so the fee lists wait and the page keeps trying.
+          if (++tries >= 2) noAnswer(true);
+          setTimeout(attempt, tries < 3 ? 1500 : 8000);
         });
       })();
-    }).then(function (m) { FR.mode = m; return m; });
+    }).then(function (m) { FR.mode = m; noAnswer(false); return m; });
+  }
+  function noAnswer(on) {
+    var el = document.getElementById('fr-no-answer');
+    if (!on) { if (el) el.parentNode.removeChild(el); return; }
+    if (el) return;
+    el = document.createElement('div');
+    el.id = 'fr-no-answer';
+    el.className = 'fr-att';
+    el.innerHTML = '<div class="fr-att-t">&#9888; The server does not answer yet</div>' +
+      '<div class="fr-att-s">Fee Status, the reports and the dues appear here as soon as it does. Nothing is lost. The page keeps trying; please check the internet connection.</div>';
+    var tabs = document.querySelector('.fm-tabs');
+    if (tabs && tabs.parentNode) tabs.parentNode.insertBefore(el, tabs.nextSibling); else document.body.insertBefore(el, document.body.firstChild);
   }
 
   // Each replaced page function runs the new version for 'receipts' schools and the old one otherwise.

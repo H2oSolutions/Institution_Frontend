@@ -1,5 +1,6 @@
-// basic-info.js - Part 1: Basic Information Logic
-// ✅ UPDATED: isActive filter + tab switch reload
+// basic-info.js - Part 1: Basic Information (designations, classes, staff, subjects, students, levels)
+// Editing or deleting asks for the owner's security code when one is set (js/security-code.js).
+// Everything a school typed is shown through escStu(): a name like <Aman> or O'Brien must not break the page.
 
 let currentSection = 'designations';
 let designationsData = [];
@@ -145,12 +146,12 @@ function displayClassStatistics() {
 
     classListEl.innerHTML = classStatistics.map(cls => `
         <div class="class-list-item"
-            onclick="openClassStudentsModal('${cls._id}', '${cls.className}', '${(cls.nickname || '').replace(/'/g, "\\'")}')"
+            onclick="openClassStudentsModal('${cls._id}')"
             style="cursor:pointer; transition:all 0.18s;"
             onmouseover="this.style.background='#eff6ff';this.style.transform='translateX(5px)'"
             onmouseout="this.style.background='white';this.style.transform='translateX(0)'">
             <span class="class-name">
-    ${cls.className}${cls.nickname ? ` <span style="font-size:12px;font-weight:600;color:#6b7280;">(${cls.nickname})</span>` : ''}
+    ${escStu(cls.className)}${cls.nickname ? ` <span style="font-size:12px;font-weight:600;color:#6b7280;">(${escStu(cls.nickname)})</span>` : ''}
 </span>
             <div style="display:flex;align-items:center;gap:8px;">
                 <span class="class-student-count">${cls.studentCount || 0} students</span>
@@ -287,7 +288,7 @@ function displayDesignations() {
     designationsData.forEach(des => {
         const row = tbody.insertRow();
         row.innerHTML = `
-            <td>${des.name}</td>
+            <td>${escStu(des.name)}</td>
             <td>${des.staffCount || 0}</td>
             <td>
                 <button onclick="editDesignation('${des._id}')">Edit</button>
@@ -337,7 +338,7 @@ async function deleteDesignation(id) {
     if (!confirm('Are you sure you want to delete this designation?')) return;
     try {
         showLoading('Deleting designation...');
-        const response = await apiDelete(API_ENDPOINTS.DESIGNATIONS + '/' + id, true);
+        const response = await withSecurityCode(code => apiDelete(API_ENDPOINTS.DESIGNATIONS + '/' + id, true, securityCodeHeader(code)));
         hideLoading();
         if (response.success) { showSuccess(response.message); loadDesignations(); }
     } catch (error) {
@@ -382,12 +383,12 @@ function displayClasses() {
 
     classesData.forEach(cls => {
         const row = tbody.insertRow();
-        const subjects = cls.assignedSubjects ? cls.assignedSubjects.map(s => s.subjectName).join(', ') : '-';
+        const subjects = (cls.assignedSubjects || []).map(s => s.subjectName).join(', ') || '-';
         row.innerHTML = `
-            <td>${cls.className}</td>
-            <td>${cls.nickname || '-'}</td>
+            <td>${escStu(cls.className)}</td>
+            <td>${escStu(cls.nickname || '-')}</td>
             <td>${cls.studentCount || 0}</td>
-            <td>${subjects}</td>
+            <td>${escStu(subjects)}</td>
             <td>
                 <button onclick="editClass('${cls._id}')">Edit</button>
                 <button onclick="deleteClass('${cls._id}')">Delete</button>
@@ -446,7 +447,7 @@ async function deleteClass(id) {
     if (!confirm('Are you sure you want to delete this class?')) return;
     try {
         showLoading('Deleting class...');
-        const response = await apiDelete(API_ENDPOINTS.CLASSES + '/' + id, true);
+        const response = await withSecurityCode(code => apiDelete(API_ENDPOINTS.CLASSES + '/' + id, true, securityCodeHeader(code)));
         hideLoading();
         if (response.success) { showSuccess(response.message); loadClasses(); }
     } catch (error) {
@@ -488,15 +489,15 @@ function displayStaff() {
 
     staffData.forEach(staff => {
         const row = tbody.insertRow();
-        const classes     = staff.assignedClasses ? staff.assignedClasses.map(c => c.className).join(', ') : '-';
+        const classes     = (staff.assignedClasses || []).map(c => c.className).join(', ') || '-';
         const credentials = staff.hasCredentials
             ? (staff.isCredentialActive ? 'Yes (Active)' : 'Yes (Inactive)')
             : 'No';
 
         row.innerHTML = `
-            <td>${staff.name}</td>
-            <td>${staff.mobileNo}</td>
-            <td>${classes}</td>
+            <td>${escStu(staff.name)}</td>
+            <td>${escStu(staff.mobileNo)}</td>
+            <td>${escStu(classes)}</td>
             <td>${credentials}</td>
             <td>
                 <button onclick="editStaff('${staff._id}')">Edit</button>
@@ -573,7 +574,7 @@ async function deleteStaff(id) {
     if (!confirm('Are you sure you want to delete this staff member?')) return;
     try {
         showLoading('Deleting staff...');
-        const response = await apiDelete(API_ENDPOINTS.STAFF + '/' + id, true);
+        const response = await withSecurityCode(code => apiDelete(API_ENDPOINTS.STAFF + '/' + id, true, securityCodeHeader(code)));
         hideLoading();
         if (response.success) { showSuccess(response.message); loadStaff(); }
     } catch (error) {
@@ -615,7 +616,7 @@ function displaySubjects() {
     subjectsData.forEach(subject => {
         const row = tbody.insertRow();
         row.innerHTML = `
-            <td>${subject.subjectName}</td>
+            <td>${escStu(subject.subjectName)}</td>
             <td>
                 <button onclick="editSubject('${subject._id}')">Edit</button>
                 <button onclick="deleteSubject('${subject._id}')">Delete</button>
@@ -654,7 +655,7 @@ async function deleteSubject(id) {
     if (!confirm('Are you sure you want to delete this subject?')) return;
     try {
         showLoading('Deleting subject...');
-        const response = await apiDelete(API_ENDPOINTS.SUBJECTS + '/' + id, true);
+        const response = await withSecurityCode(code => apiDelete(API_ENDPOINTS.SUBJECTS + '/' + id, true, securityCodeHeader(code)));
         hideLoading();
         if (response.success) { showSuccess(response.message); loadSubjects(); }
     } catch (error) {
@@ -667,82 +668,60 @@ async function deleteSubject(id) {
 // 5. STUDENTS MANAGEMENT
 // ===================================
 
-async function loadStudents() {
+const STU_PAGE = 50;                 // students on one page of the list
+let stuPage = 1, stuTotal = 0, stuPages = 1, stuAsked = 0;
+
+// The list: filter + search + page. (It used to load the first 100 students and stop there.)
+async function loadStudents(page = 1) {
+    const asked = ++stuAsked;
     try {
         showLoading('Loading students...');
-        
-        const statusFilter = document.getElementById('student-status-filter').value;
-        // 🚨 FIX: Added a timestamp (&_t=...) to completely bypass Chrome's aggressive GET cache
-        let url = API_ENDPOINTS.STUDENTS + '?limit=100&isActive=' + statusFilter + '&_t=' + new Date().getTime();
-
-        const response = await apiGet(url, true);
+        const q = new URLSearchParams({
+            limit: STU_PAGE, page, isActive: document.getElementById('student-status-filter').value,
+            _t: Date.now(),      // never an old answer from the browser's cache
+        });
+        const term = document.getElementById('search-student').value.trim();
+        if (term) q.set('search', term);
+        const response = await apiGet(API_ENDPOINTS.STUDENTS + '?' + q, true);
         hideLoading();
-        if (response.success) {
-            studentsData = response.data;
-            displayStudents();
-        }
+        if (asked !== stuAsked || !response.success) return;       // a newer search is on its way
+        const pg = response.pagination || {};
+        stuPages = Math.max(1, pg.totalPages || 1);
+        stuTotal = pg.totalRecords != null ? pg.totalRecords : (pg.total != null ? pg.total : response.data.length);
+        if (page > stuPages) { loadStudents(stuPages); return; }   // the last one of the last page was deleted
+        stuPage = page;
+        studentsData = response.data;
+        displayStudents();
     } catch (error) {
         hideLoading();
         showError('Failed to load students: ' + error.message);
     }
 }
 
-async function loadAllStudents() {
+function loadAllStudents() {
     document.getElementById('search-student').value = '';
-    // 🚨 FIX: Make the "Show All" button actually change the dropdown to "All Students"
-    document.getElementById('student-status-filter').value = 'all'; 
-    loadStudents(); 
+    document.getElementById('student-status-filter').value = 'all';
+    return loadStudents();
 }
 
-async function searchStudents() {
-    const searchTerm = document.getElementById('search-student').value.trim();
-    const statusFilter = document.getElementById('student-status-filter').value;
-    
-    try {
-        showLoading('Searching...');
-        
-        // 🚨 FIX: Added cache buster here too
-        let url = API_ENDPOINTS.STUDENTS + '?search=' + encodeURIComponent(searchTerm) + '&isActive=' + statusFilter + '&_t=' + new Date().getTime();
+function searchStudents() { return loadStudents(); }
 
-        const response = await apiGet(url, true);
-        hideLoading();
-        if (response.success) { 
-            studentsData = response.data; 
-            displayStudents(); 
-        }
-    } catch (error) {
-        hideLoading();
-        showError(error.message);
+/** "1–50 of 432 students   ‹ Previous   Page 1 of 9   Next ›" under the table */
+function renderStudentPager() {
+    let bar = document.getElementById('students-pager');
+    if (!bar) {
+        bar = document.createElement('div');
+        bar.id = 'students-pager';
+        bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin:14px 2px 4px;font-size:14px;color:#475569;font-weight:600';
+        document.querySelector('#students-table').closest('.table-wrapper').after(bar);
     }
-}
-
-async function loadAllStudents() {
-    document.getElementById('search-student').value = '';
-    // 🚨 FIX: Make the "Show All" button actually change the dropdown to "All Students"
-    document.getElementById('student-status-filter').value = 'all'; 
-    loadStudents(); 
-}
-
-async function searchStudents() {
-    const searchTerm = document.getElementById('search-student').value.trim();
-    const statusFilter = document.getElementById('student-status-filter').value;
-    
-    try {
-        showLoading('Searching...');
-        
-        // 🚨 FIX: ALWAYS send the filter value alongside the search term
-        let url = API_ENDPOINTS.STUDENTS + '?search=' + encodeURIComponent(searchTerm) + '&isActive=' + statusFilter;
-
-        const response = await apiGet(url, true);
-        hideLoading();
-        if (response.success) { 
-            studentsData = response.data; 
-            displayStudents(); 
-        }
-    } catch (error) {
-        hideLoading();
-        showError(error.message);
-    }
+    const from = stuTotal ? (stuPage - 1) * STU_PAGE + 1 : 0, to = Math.min(stuPage * STU_PAGE, stuTotal);
+    bar.innerHTML = `<span>${stuTotal ? `${from}–${to} of ${stuTotal} student${stuTotal === 1 ? '' : 's'}` : ''}</span>` + (stuPages > 1 ? `
+        <span style="display:flex;gap:10px;align-items:center">
+            <button type="button" ${stuPage <= 1 ? 'disabled style="opacity:.4"' : ''} onclick="loadStudents(${stuPage - 1})">‹ Previous</button>
+            <span>Page ${stuPage} of ${stuPages}</span>
+            <button type="button" ${stuPage >= stuPages ? 'disabled style="opacity:.4"' : ''} onclick="loadStudents(${stuPage + 1})">Next ›</button>
+        </span>` : '');
 }
 
 function displayStudents() {
@@ -750,6 +729,7 @@ function displayStudents() {
     if (!tbody) return;
 
     tbody.innerHTML = '';
+    renderStudentPager();
 
     if (studentsData.length === 0) {
         tbody.innerHTML = '<tr><td colspan="9" style="text-align:center">No students found matching the criteria.</td></tr>';
@@ -802,12 +782,12 @@ function displayStudents() {
             : 'background: #10b981; color: white; border: none;';
 
         row.innerHTML = `
-            <td>${index + 1}</td>
-            <td style="${!isActive ? 'opacity: 0.6;' : ''}"><strong>${student.name}</strong>${student.joinsIn ? `<br><span title="New admission: starts in ${student.joinsInLabel}, no fees this year" style="display:inline-block;margin-top:4px;padding:2px 8px;border-radius:999px;background:#ede9fe;color:#6d28d9;font-size:11px;font-weight:700;">Joins ${student.joinsInLabel}</span>` : ''}</td>
-            <td style="${!isActive ? 'opacity: 0.6;' : ''}">${student.fatherName}</td>
-            <td style="${!isActive ? 'opacity: 0.6;' : ''}">${student.motherName || '-'}</td>
-            <td style="${!isActive ? 'opacity: 0.6;' : ''}"><strong>${student.classId?.className || '-'}</strong></td>
-            <td style="${!isActive ? 'opacity: 0.6;' : ''}">${student.mobileNo}${student.whatsappNo ? `<br><span class="wa-chip" title="WhatsApp number: fee reminders go here">WA ${escStu(student.whatsappNo)}</span>` : ''}</td>
+            <td>${(stuPage - 1) * STU_PAGE + index + 1}</td>
+            <td style="${!isActive ? 'opacity: 0.6;' : ''}"><strong>${escStu(student.name)}</strong>${student.rollNo || student.admissionNo ? `<br><span style="font-size:11px;color:#6b7280;font-weight:600">${[student.rollNo ? 'Roll ' + escStu(student.rollNo) : '', student.admissionNo ? 'Adm. ' + escStu(student.admissionNo) : ''].filter(Boolean).join(' · ')}</span>` : ''}${student.joinsIn ? `<br><span title="New admission: starts in ${student.joinsInLabel}, no fees this year" style="display:inline-block;margin-top:4px;padding:2px 8px;border-radius:999px;background:#ede9fe;color:#6d28d9;font-size:11px;font-weight:700;">Joins ${student.joinsInLabel}</span>` : ''}</td>
+            <td style="${!isActive ? 'opacity: 0.6;' : ''}">${escStu(student.fatherName)}</td>
+            <td style="${!isActive ? 'opacity: 0.6;' : ''}">${escStu(student.motherName || '-')}</td>
+            <td style="${!isActive ? 'opacity: 0.6;' : ''}"><strong>${escStu(student.classId?.className || '-')}</strong></td>
+            <td style="${!isActive ? 'opacity: 0.6;' : ''}">${escStu(student.mobileNo)}${student.whatsappNo ? `<br><span class="wa-chip" title="WhatsApp number: fee reminders go here">WA ${escStu(student.whatsappNo)}</span>` : ''}</td>
             <td style="${!isActive ? 'opacity: 0.6;' : ''}">${formatDate(student.dateOfBirth)}</td>
             <td>${statusBadge}</td>
             <td style="white-space: nowrap;">
@@ -833,7 +813,7 @@ function askStatusReason(student, deactivating) {
             <div style="font-weight:800;font-size:1.1rem;color:#1f2937;margin-bottom:6px">${deactivating ? 'Make inactive' : 'Make active again'}: ${escStu(student ? student.name : 'student')}</div>
             <div style="font-size:.85rem;color:#6b7280;margin-bottom:12px">${deactivating
                 ? 'They will be hidden from attendance, fee reports and exam lists. Unpaid fees stay visible in Fee Management → Dues Report → Previous session dues.'
-                : 'They come back in all active lists. A student who left in an earlier session is not charged this session\'s fees unless added again on the Sessions page.'}</div>
+                : 'They come back in all active lists. A student who left in an earlier session is not charged this session\'s fees unless added again on the New Session page.'}</div>
             <label style="display:block;font-weight:700;font-size:.85rem;color:#374151;margin-bottom:6px">Reason *</label>
             <textarea id="status-reason-input" class="status-reason-box" maxlength="300" placeholder="${deactivating ? 'e.g. Left the school / TC issued / fees not paid for long' : 'e.g. Came back after leave / wrongly made inactive'}"></textarea>
             <div id="status-reason-err" style="display:none;color:#b91c1c;font-size:.8rem;font-weight:700;margin-top:6px">Please write a reason (at least 3 letters).</div>
@@ -866,7 +846,7 @@ async function toggleStudentStatus(id, currentStatus) {
         hideLoading();
         if (response.success) {
             showSuccess(currentStatus ? 'Student made inactive' : 'Student made active again');
-            await loadStudents();
+            await loadStudents(stuPage);
             await loadClasses(); // Refresh counts
             await loadClassStatistics();
         }
@@ -961,6 +941,16 @@ function joinsInValue(pre) {
     return joinChoice && sel && sel.value ? sel.value : undefined;
 }
 
+/** Roll no., admission no., gender and blood group from the add / edit form ('' clears a field on edit). */
+function cardInputs(pre) {
+    const v = id => { const el = document.getElementById(`${pre}-${id}`); return el ? el.value.trim() : undefined; };
+    const out = { rollNo: v('roll'), admissionNo: v('admission'), gender: v('gender'), bloodGroup: v('blood') };
+    if (pre === 'student') Object.keys(out).forEach(k => { if (!out[k]) delete out[k]; });
+    return out;
+}
+const genderOptions = sel => ['', 'male', 'female', 'other'].map(g => `<option value="${g}" ${(sel || '') === g ? 'selected' : ''}>${g ? g[0].toUpperCase() + g.slice(1) : 'Not given'}</option>`).join('');
+const bloodOptions  = sel => ['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map(g => `<option value="${g}" ${(sel || '') === g ? 'selected' : ''}>${g || 'Not given'}</option>`).join('');
+
 async function handleAddStudent(e) {
     e.preventDefault();
 
@@ -1012,6 +1002,7 @@ async function handleAddStudent(e) {
             dateOfBirth:   dateOfBirth  || undefined,
             simpleAddress: simpleAddress || undefined,
             whatsappNo:    whatsappNo || undefined,
+            ...cardInputs('student'),
             joinsIn:       joinsInValue('student')
         }, true);
         hideLoading();
@@ -1076,7 +1067,7 @@ async function deleteStudent(id) {
         hideLoading();
         if (response.success) {
             showSuccess(response.message);
-            await loadStudents();
+            await loadStudents(stuPage);
             await loadClasses();
             await loadClassStatistics();
         }
@@ -1174,7 +1165,7 @@ function openEditModal(type, id, data) {
             fieldsHTML = `
                 <div class="edit-modal-field">
                     <label>Designation Name *</label>
-                    <input type="text" id="edit-des-name" value="${data.name || ''}" required>
+                    <input type="text" id="edit-des-name" value="${escStu(data.name)}" required>
                 </div>
             `;
             break;
@@ -1183,11 +1174,11 @@ function openEditModal(type, id, data) {
             fieldsHTML = `
                 <div class="edit-modal-field">
                     <label>Class Name *</label>
-                    <input type="text" id="edit-class-name" value="${data.className || ''}" required>
+                    <input type="text" id="edit-class-name" value="${escStu(data.className)}" required>
                 </div>
                 <div class="edit-modal-field">
                     <label>Nick Name</label>
-                    <input type="text" id="edit-class-nickname" value="${data.nickname || ''}">
+                    <input type="text" id="edit-class-nickname" value="${escStu(data.nickname)}">
                 </div>
             `;
             break;
@@ -1196,11 +1187,11 @@ function openEditModal(type, id, data) {
             fieldsHTML = `
                 <div class="edit-modal-field">
                     <label>Name *</label>
-                    <input type="text" id="edit-staff-name" value="${data.name || ''}" required>
+                    <input type="text" id="edit-staff-name" value="${escStu(data.name)}" required>
                 </div>
                 <div class="edit-modal-field">
                     <label>Mobile No * (10 digits)</label>
-                    <input type="tel" id="edit-staff-mobile" maxlength="10" value="${data.mobileNo || ''}" required class="phone-field">
+                    <input type="tel" id="edit-staff-mobile" maxlength="10" value="${escStu(data.mobileNo)}" required class="phone-field">
                 </div>
             `;
             break;
@@ -1209,7 +1200,7 @@ function openEditModal(type, id, data) {
             fieldsHTML = `
                 <div class="edit-modal-field">
                     <label>Subject Name *</label>
-                    <input type="text" id="edit-subject-name" value="${data.subjectName || ''}" required>
+                    <input type="text" id="edit-subject-name" value="${escStu(data.subjectName)}" required>
                 </div>
             `;
             break;
@@ -1218,15 +1209,15 @@ function openEditModal(type, id, data) {
             fieldsHTML = `
                 <div class="edit-modal-field">
                     <label>Name *</label>
-                    <input type="text" id="edit-student-name" value="${data.name || ''}" required>
+                    <input type="text" id="edit-student-name" value="${escStu(data.name)}" required>
                 </div>
                 <div class="edit-modal-field">
                     <label>Father Name *</label>
-                    <input type="text" id="edit-student-father" value="${data.fatherName || ''}" required>
+                    <input type="text" id="edit-student-father" value="${escStu(data.fatherName)}" required>
                 </div>
                 <div class="edit-modal-field">
                     <label>Mother Name</label>
-                    <input type="text" id="edit-student-mother" value="${data.motherName || ''}">
+                    <input type="text" id="edit-student-mother" value="${escStu(data.motherName)}">
                 </div>
                 <div class="edit-modal-field">
                     <label>Class *</label>
@@ -1236,26 +1227,41 @@ function openEditModal(type, id, data) {
                 </div>
                 <div class="edit-modal-field">
                     <label>Mobile * (10 digits)</label>
-                    <input type="tel" id="edit-student-mobile" maxlength="10" value="${data.mobileNo || ''}" required class="phone-field">
+                    <input type="tel" id="edit-student-mobile" maxlength="10" value="${escStu(data.mobileNo)}" required class="phone-field">
                 </div>
                 <div class="edit-modal-field">
                     <label>WhatsApp number (optional)</label>
                     <input type="tel" id="edit-student-whatsapp" maxlength="10" value="${data.whatsappNo || ''}" placeholder="Only if different from mobile" class="phone-field">
                 </div>
-                <div class="edit-modal-field" style="font-size:12px;color:#6b7280">Saving changes needs the owner's security code (if it is set).</div>
+                <div class="edit-modal-field">
+                    <label>Roll No.</label>
+                    <input type="text" id="edit-roll" maxlength="20" value="${escStu(data.rollNo)}">
+                </div>
+                <div class="edit-modal-field">
+                    <label>Admission No.</label>
+                    <input type="text" id="edit-admission" maxlength="30" value="${escStu(data.admissionNo)}">
+                </div>
+                <div class="edit-modal-field">
+                    <label>Gender</label>
+                    <select id="edit-gender">${genderOptions(data.gender)}</select>
+                </div>
+                <div class="edit-modal-field">
+                    <label>Blood group</label>
+                    <select id="edit-blood">${bloodOptions(data.bloodGroup)}</select>
+                </div>
                 <div class="edit-modal-field">
                     <label>Date of Birth</label>
                     <input type="date" id="edit-student-dob" value="${data.dateOfBirth ? data.dateOfBirth.split('T')[0] : ''}">
                 </div>
                 <div class="edit-modal-field">
                     <label>Address</label>
-                    <textarea id="edit-student-address" rows="3">${data.simpleAddress || ''}</textarea>
+                    <textarea id="edit-student-address" rows="3">${escStu(data.simpleAddress)}</textarea>
                 </div>
             `;
             break;
     }
 
-    modalBody.innerHTML = fieldsHTML;
+    modalBody.innerHTML = fieldsHTML + '<div class="edit-modal-field" style="font-size:12px;color:#6b7280">Saving changes needs the owner\'s security code (if it is set).</div>';
 
     const phoneFields = modalBody.querySelectorAll('.phone-field');
     phoneFields.forEach(field => {
@@ -1293,7 +1299,7 @@ async function saveEdit() {
             case 'designation':
                 updatedData = { name: document.getElementById('edit-des-name').value };
                 showLoading('Updating designation...');
-                response = await apiPut(API_ENDPOINTS.DESIGNATIONS + '/' + currentEditId, updatedData, true);
+                response = await withSecurityCode(code => apiPut(API_ENDPOINTS.DESIGNATIONS + '/' + currentEditId, securityCodeBody(updatedData, code), true));
                 hideLoading();
                 if (response.success) { showSuccess(response.message); loadDesignations(); }
                 break;
@@ -1304,7 +1310,7 @@ async function saveEdit() {
                     nickname:  document.getElementById('edit-class-nickname').value || null
                 };
                 showLoading('Updating class...');
-                response = await apiPut(API_ENDPOINTS.CLASSES + '/' + currentEditId, updatedData, true);
+                response = await withSecurityCode(code => apiPut(API_ENDPOINTS.CLASSES + '/' + currentEditId, securityCodeBody(updatedData, code), true));
                 hideLoading();
                 if (response.success) {
                     showSuccess(response.message);
@@ -1324,7 +1330,7 @@ async function saveEdit() {
                     mobileNo: mobileInput.value
                 };
                 showLoading('Updating staff...');
-                response = await apiPut(API_ENDPOINTS.STAFF + '/' + currentEditId, updatedData, true);
+                response = await withSecurityCode(code => apiPut(API_ENDPOINTS.STAFF + '/' + currentEditId, securityCodeBody(updatedData, code), true));
                 hideLoading();
                 if (response.success) { showSuccess(response.message); loadStaff(); }
                 break;
@@ -1332,7 +1338,7 @@ async function saveEdit() {
             case 'subject':
                 updatedData = { subjectName: document.getElementById('edit-subject-name').value };
                 showLoading('Updating subject...');
-                response = await apiPut(API_ENDPOINTS.SUBJECTS + '/' + currentEditId, updatedData, true);
+                response = await withSecurityCode(code => apiPut(API_ENDPOINTS.SUBJECTS + '/' + currentEditId, securityCodeBody(updatedData, code), true));
                 hideLoading();
                 if (response.success) { showSuccess(response.message); loadSubjects(); }
                 break;
@@ -1351,12 +1357,13 @@ async function saveEdit() {
                 updatedData = {
                     name:          document.getElementById('edit-student-name').value,
                     fatherName:    document.getElementById('edit-student-father').value,
-                    motherName:    document.getElementById('edit-student-mother')?.value.trim()   || undefined,
+                    motherName:    document.getElementById('edit-student-mother').value.trim(),      // '' = cleared
                     classId:       document.getElementById('edit-student-class').value,
                     mobileNo:      studentMobileInput.value,
                     whatsappNo:    editWa,
-                    dateOfBirth:   document.getElementById('edit-student-dob')?.value             || undefined,
-                    simpleAddress: document.getElementById('edit-student-address')?.value.trim()  || undefined
+                    dateOfBirth:   document.getElementById('edit-student-dob').value,
+                    simpleAddress: document.getElementById('edit-student-address').value.trim(),
+                    ...cardInputs('edit')
                 };
                 showLoading('Updating student...');
                 // any change needs the owner's security code (asked only if the server wants it)
@@ -1364,7 +1371,7 @@ async function saveEdit() {
                 hideLoading();
                 if (response.success) {
                     showSuccess(response.message);
-                    await loadStudents();
+                    await loadStudents(stuPage);
                     await loadClasses();
                     await loadClassStatistics();
                 }
@@ -1382,7 +1389,7 @@ function getClassOptions(selectedClass) {
     let options = '<option value="">-- Select Class --</option>';
     classesData.forEach(cls => {
         const selected = cls._id === selectedClass ? 'selected' : '';
-        options += `<option value="${cls._id}" ${selected}>${cls.nickname || cls.className}</option>`;
+        options += `<option value="${cls._id}" ${selected}>${escStu(cls.nickname ? `${cls.className} (${cls.nickname})` : cls.className)}</option>`;
     });
     return options;
 }
@@ -1395,10 +1402,10 @@ document.addEventListener('click', function(e) {
 
 // ===================================
 // CLASS STUDENTS MODAL
-// With pagination (50/page) + live search filter
+// The whole class at once + live search filter (a class of 60 used to show and PRINT only its first 50)
 // ===================================
 
-const CSM_PAGE_SIZE = 50;
+const CSM_PAGE_SIZE = 1000;
 let csmState = {
     classId:    '',
     className:  '',
@@ -1411,7 +1418,9 @@ let csmState = {
     searchTerm: ''
 };
 
-async function openClassStudentsModal(classId, className, nickname) {
+async function openClassStudentsModal(classId) {
+    const cls = classStatistics.find(c => c._id === classId) || classesData.find(c => c._id === classId) || {};
+    const className = cls.className || '', nickname = cls.nickname || '';
     // Reset state
     csmState = {
         classId, className, nickname,
@@ -1544,17 +1553,17 @@ body.innerHTML = `
             <div style="flex:1; min-width:0;">
                 <div style="font-weight:700;color:#0f172a;font-size:15px;
                     white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                    ${s.name}
+                    ${escStu(s.name)}
                 </div>
                 <div style="font-size:12px;color:#64748b;margin-top:2px;">
-                    Father: <span style="font-weight:600;color:#475569;">${s.fatherName}</span>
+                    Father: <span style="font-weight:600;color:#475569;">${escStu(s.fatherName)}</span>
                 </div>
             </div>
             <div style="
                 font-size:12px; font-weight:700; color:#1d4ed8;
                 background:#dbeafe; padding:6px 11px;
                 border-radius:20px; white-space:nowrap; flex-shrink:0;">
-                📞 ${s.mobileNo}
+                📞 ${escStu(s.mobileNo)}
             </div>
         </div>
     `).join('')}`;
@@ -1605,7 +1614,7 @@ function csmShowError(msg) {
     document.getElementById('csm-body').innerHTML = `
         <div style="text-align:center;padding:50px 20px;color:#dc2626;">
             <div style="font-size:36px;margin-bottom:12px;">❌</div>
-            <div style="font-size:15px;font-weight:600;">${msg}</div>
+            <div style="font-size:15px;font-weight:600;">${escStu(msg)}</div>
         </div>`;
     document.getElementById('csm-subtitle').textContent = 'Error';
 }
@@ -1622,9 +1631,9 @@ function printClassStudents() {
     const rows = list.map((s, i) => `
         <tr>
             <td>${pageOffset + i + 1}</td>
-            <td>${s.name}</td>
-            <td>${s.fatherName}</td>
-            <td>${s.mobileNo}</td>
+            <td>${escStu(s.name)}</td>
+            <td>${escStu(s.fatherName)}</td>
+            <td>${escStu(s.mobileNo)}</td>
         </tr>
     `).join('');
 
@@ -1633,7 +1642,7 @@ function printClassStudents() {
         <html>
         <head>
             <meta charset="UTF-8">
-            <title>${title} - Student List</title>
+            <title>${escStu(title)} - Student List</title>
             <style>
                 * { margin:0; padding:0; box-sizing:border-box; }
                 body { font-family: 'Segoe UI', sans-serif; padding:32px; color:#0f172a; }
@@ -1678,8 +1687,8 @@ function printClassStudents() {
         </head>
         <body>
             <div class="header">
-                <h2>${title}</h2>
-                <p>${subtitle}</p>
+                <h2>${escStu(title)}</h2>
+                <p>${escStu(subtitle)}</p>
             </div>
             <table>
                 <thead>
@@ -1705,6 +1714,7 @@ function printClassStudents() {
     `;
 
     const win = window.open('', '_blank');
+    if (!win) { showError('The browser blocked the print window. Please allow pop-ups for this site.'); return; }
     win.document.write(html);
     win.document.close();
 }

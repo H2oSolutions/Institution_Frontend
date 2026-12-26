@@ -213,6 +213,7 @@
             margin: 0;
             font-size: 28px;
             font-weight: 800;
+            color: #fff; -webkit-text-fill-color: #fff; background: none;
         }
 
         .upload-modal-body {
@@ -985,7 +986,7 @@
                 <!-- Bulk Upload Section -->
                 <div class="upload-section">
                     <h3>📊 Bulk Upload Students (Excel)</h3>
-                    <p style="margin-bottom: var(--space-4);"><strong>Step 1:</strong> Download the template <span style="color: var(--gray-600); font-size: .9em;">(Name, Father Name and Mobile No are needed; Mother Name, WhatsApp No, DOB and Address are optional)</span></p>
+                    <p style="margin-bottom: var(--space-4);"><strong>Step 1:</strong> Download the template <span style="color: var(--gray-600); font-size: .9em;">(Name, Father Name and Mobile No are needed; Mother Name, WhatsApp No, Date of Birth, Roll No, Admission No, Gender, Blood Group and Address are optional)</span></p>
                     <button type="button" class="download-template-btn" onclick="downloadStudentTemplate()">
                         📥 Download Excel Template
                     </button>
@@ -1053,6 +1054,26 @@
                         <input type="date" id="student-dob">
                     </div>
                     <div>
+                        <label for="student-roll">Roll No.</label>
+                        <input type="text" id="student-roll" maxlength="20" placeholder="Optional">
+                    </div>
+                    <div>
+                        <label for="student-admission">Admission No.</label>
+                        <input type="text" id="student-admission" maxlength="30" placeholder="Optional">
+                    </div>
+                    <div>
+                        <label for="student-gender">Gender</label>
+                        <select id="student-gender">
+                            <option value="">Not given</option><option value="male">Male</option><option value="female">Female</option><option value="other">Other</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="student-blood">Blood group</label>
+                        <select id="student-blood">
+                            <option value="">Not given</option><option>A+</option><option>A-</option><option>B+</option><option>B-</option><option>AB+</option><option>AB-</option><option>O+</option><option>O-</option>
+                        </select>
+                    </div>
+                    <div>
                         <label for="student-address">Address</label>
                         <textarea id="student-address" rows="3" placeholder="Student's address (optional)"></textarea>
                     </div>
@@ -1061,7 +1082,7 @@
 
                 <h3>🔍 Search Students</h3>
                 <div class="search-container">
-                    <input type="text" id="search-student" placeholder="🔍 Search by name, father name, class, or mobile...">
+                    <input type="text" id="search-student" placeholder="🔍 Search by name, father's or mother's name, mobile or admission no..." onkeydown="if (event.key === 'Enter') searchStudents()">
                     <label class="status-filter-wrap" for="student-status-filter">
                         <span class="status-filter-label">Show</span>
                     <select id="student-status-filter" class="status-filter" onchange="loadStudents()">

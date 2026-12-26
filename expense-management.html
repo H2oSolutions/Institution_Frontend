@@ -592,9 +592,16 @@ tfoot td{font-weight:800;border-top:2px solid var(--indigo-line);border-bottom:0
   .xh,.xtabs,.no-print,.toast,.btn,.seg,.row.filters{display:none!important}
   body{background:#fff;background-image:none}.xc{max-width:none;padding:0}.card,.tw{box-shadow:none;border:0;padding:0}
   .print-only{display:block;margin-bottom:12px}
-  .xpanel:not(.printing){display:none!important}
+  body:has(.xpanel.printing) .xpanel:not(.printing){display:none!important}   /* (printed with Ctrl + P: the tab that is open, not an empty page) */
   th,td{font-size:11px}
+  /* the list of entries has nine columns: across the paper, and a long UPI number may break */
+  .tw{overflow:visible}
+  #tab3.printing{page:wide}
+  #ent-table th,#ent-table td{padding:7px 8px}
+  #ent-table .pill,#due-ent-table .pill{font-size:11px;padding:3px 9px}
+  #ent-table td:nth-child(4) .sm-t{overflow-wrap:anywhere}
 }
+@page wide{size:A4 landscape;margin:10mm}
 </style>
 </head>
 <body>
@@ -842,6 +849,7 @@ tfoot td{font-weight:800;border-top:2px solid var(--indigo-line);border-bottom:0
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.3.0/exceljs.min.js"></script>
 <script src="js/config-v2.js"></script>
+<script src="js/module-lock.js" data-module="expense"></script>
 <script src="js/api.js"></script>
 <script src="js/expense-management.js"></script>
 </body>

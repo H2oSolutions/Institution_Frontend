@@ -41,7 +41,9 @@ function sanitizeInput(input, maxLength = 1000) {
 }
 
 /**
- * Escape HTML special characters
+ * Escape HTML special characters: for text that goes into innerHTML.
+ * (Not for textContent, confirm() or an <option>'s text: those show the text as it is, and an escaped name
+ * was shown as "St. Mary&#x27;s".)
  * @param {string} text - Text to escape
  * @returns {string} - Escaped text
  */
@@ -67,7 +69,7 @@ function escapeHTML(text) {
 function showLoading(message = 'Loading...') {
     const loadingDiv = document.getElementById('loading');
     if (loadingDiv) {
-        loadingDiv.textContent = escapeHTML(message);
+        loadingDiv.textContent = message;
         loadingDiv.style.display = 'block';
     }
 }
@@ -82,7 +84,7 @@ function hideLoading() {
 function showError(message) {
     const errorDiv = document.getElementById('error-message');
     if (errorDiv) {
-        errorDiv.textContent = escapeHTML(message);
+        errorDiv.textContent = message;
         errorDiv.style.display = 'block';
         
         // Auto-hide after 5 seconds
@@ -98,7 +100,7 @@ function showError(message) {
 function showSuccess(message) {
     const successDiv = document.getElementById('success-message');
     if (successDiv) {
-        successDiv.textContent = escapeHTML(message);
+        successDiv.textContent = message;
         successDiv.style.display = 'block';
         
         // Auto-hide after 3 seconds
@@ -316,14 +318,14 @@ function populateDropdown(selectElement, options, valueKey = null, textKey = nul
             }
             
             if (typeof textKey === 'function') {
-                opt.textContent = escapeHTML(textKey(option));
+                opt.textContent = textKey(option);
             } else {
-                opt.textContent = escapeHTML(textKey ? option[textKey] : option.name || option.label || '');
+                opt.textContent = (textKey ? option[textKey] : option.name || option.label) || '';
             }
         } else {
             // Handle primitive options
             opt.value = sanitizeInput(String(option));
-            opt.textContent = escapeHTML(String(option));
+            opt.textContent = String(option);
         }
         
         selectElement.appendChild(opt);
@@ -349,10 +351,10 @@ function createTableRow(data, columns, actions = []) {
         
         if (typeof col === 'function') {
             const value = col(data);
-            td.textContent = escapeHTML(String(value || '-'));
+            td.textContent = String(value || '-');
         } else if (typeof col === 'string') {
             const value = data[col];
-            td.textContent = escapeHTML(String(value || '-'));
+            td.textContent = String(value || '-');
         }
         
         row.appendChild(td);
@@ -362,7 +364,7 @@ function createTableRow(data, columns, actions = []) {
         const actionTd = document.createElement('td');
         actions.forEach(action => {
             const btn = document.createElement('button');
-            btn.textContent = escapeHTML(action.label);
+            btn.textContent = action.label;
             btn.className = action.className || 'btn-sm';
             btn.onclick = () => action.handler(data);
             actionTd.appendChild(btn);
@@ -383,7 +385,7 @@ function createTableRow(data, columns, actions = []) {
  * @returns {boolean} - True if confirmed
  */
 function confirmAction(message) {
-    return confirm(escapeHTML(message));
+    return confirm(message);
 }
 
 /**
@@ -392,7 +394,7 @@ function confirmAction(message) {
  * @returns {boolean} - True if confirmed
  */
 function confirmDelete(itemName = 'this item') {
-    return confirm(`Are you sure you want to delete ${escapeHTML(itemName)}? This action cannot be undone.`);
+    return confirm(`Are you sure you want to delete ${itemName}? This action cannot be undone.`);
 }
 
 // ===============================

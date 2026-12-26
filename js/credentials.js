@@ -1,4 +1,5 @@
-// credentials.js - UPDATED WITH EXAM & 7 FEE TAB PERMISSIONS
+// credentials.js - staff logins and what each one may do (Fee: 7 tabs, Exam: 5 parts, Expense: 4 tabs).
+// The server checks the same boxes on every call. Changing or deleting a login needs the owner's security code.
 
 let staffData = [];
 let credentialsData = [];
@@ -299,9 +300,9 @@ function displayCredentials() {
         if (hasExpense) badgesHtml += '<span style="font-size:10px;background:#ecfdf5;color:#059669;border-radius:4px;padding:2px 6px;font-weight:700;">🧾 Expense Management</span>';
 
         row.innerHTML = `
-            <td><code style="background: var(--gray-100); padding: 4px 8px; border-radius: 4px; font-family: 'Courier New', monospace;">${cred.loginId || '-'}</code></td>
+            <td><code style="background: var(--gray-100); padding: 4px 8px; border-radius: 4px; font-family: 'Courier New', monospace;">${escapeHTML(cred.loginId) || '-'}</code></td>
             <td>
-              <strong>${cred.staff?.name || '-'}</strong>
+              <strong>${escapeHTML(cred.staff?.name) || '-'}</strong>
               ${badgesHtml ? `<div style="margin-top:4px;">${badgesHtml}</div>` : ''}
             </td>
             <td>${statusBadge}</td>
@@ -432,7 +433,8 @@ async function saveUpdatedCredential() {
 
     try {
         showLoading('Saving changes...');
-        var response = await apiPut(API_ENDPOINTS.CREDENTIALS + '/' + _updateCredentialId, updateData, true);
+        var editId = _updateCredentialId;
+        var response = await withSecurityCode(function (code) { return apiPut(API_ENDPOINTS.CREDENTIALS + '/' + editId, securityCodeBody(updateData, code), true); });
         hideLoading();
 
         if (response.success) {
@@ -460,11 +462,11 @@ async function toggleCredentialStatus(id, newStatus) {
     const action = newStatus ? 'enable' : 'disable';
     const staffName = cred.staff?.name || 'this staff member';
     
-    if (!confirm(`${action.toUpperCase()} credentials for ${staffName}?`)) return;
+    if (!confirm(`${action.toUpperCase()} the login of ${staffName}?`)) return;
     
     try {
         showLoading(`${action === 'enable' ? 'Enabling' : 'Disabling'} credentials...`);
-        const response = await apiPut(API_ENDPOINTS.CREDENTIALS + '/' + id, { isActive: newStatus }, true);
+        const response = await withSecurityCode(code => apiPut(API_ENDPOINTS.CREDENTIALS + '/' + id, securityCodeBody({ isActive: newStatus }, code), true));
         hideLoading();
         
         if (response.success) {
@@ -492,7 +494,7 @@ async function deleteCredential(id) {
     
     try {
         showLoading('Deleting credential...');
-        const response = await apiDelete(API_ENDPOINTS.CREDENTIALS + '/' + id, true);
+        const response = await withSecurityCode(code => apiDelete(API_ENDPOINTS.CREDENTIALS + '/' + id, true, securityCodeHeader(code)));
         hideLoading();
         
         if (response.success) {
