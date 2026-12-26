@@ -310,10 +310,16 @@
         .sm-error.show { display: block; }
         .ed-open { margin-left: 10px; vertical-align: middle; background: #eef2ff; color: #4338ca; border: 1.5px solid #c7d2fe; border-radius: 999px; padding: 6px 14px; font-size: 0.8rem; font-weight: 700; cursor: pointer; font-family: inherit; }
         .ed-open:hover { background: #e0e7ff; }
+        /* The "Edit details" button is HIDDEN for now. To show it again, delete the next line. */
+        .ed-open { display: none !important; }
         .ed-box form label { display: block; font-size: 0.78rem; font-weight: 700; color: var(--gray-700); margin-bottom: 12px; }
         .ed-box form input { display: block; width: 100%; box-sizing: border-box; margin-top: 5px; padding: 10px 12px; border: 1.5px solid var(--gray-200); border-radius: 10px; font-size: 0.95rem; font-family: inherit; }
         .ed-box form input:focus { outline: none; border-color: #6366f1; }
         .ed-two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+        #ed-otp-box { background: #eef2ff; border: 1.5px solid #c7d2fe; border-radius: 12px; padding: 12px 14px 10px; margin-bottom: 14px; }
+        #ed-otp-box label { margin-bottom: 4px; }
+        .ed-otp-note { font-size: 0.85rem; font-weight: 600; color: #3730a3; margin-bottom: 10px; overflow-wrap: anywhere; }
+        .ed-link, .ed-link:hover { background: none; border: none; box-shadow: none; transform: none; padding: 6px 0 2px; color: #4338ca; font-weight: 700; font-size: 0.8rem; font-family: inherit; text-decoration: underline; cursor: pointer; }
         @media (max-width: 520px) { .ed-two { grid-template-columns: 1fr; } }
 
         /* Navigation */
@@ -598,7 +604,7 @@
             <div class="tile-box ed-box">
                 <button type="button" class="tile-x" onclick="closeProfileEdit()" aria-label="Close">✕</button>
                 <h3>✏️ School details</h3>
-                <div class="tile-sub">Name, address and phone are printed on receipts, certificates and report cards. Password-reset codes go to the email.</div>
+                <div class="tile-sub">Name, address and phone are printed on receipts, certificates and report cards. Codes for a new password go to the email, so a new email is confirmed with a code. The institution code for the login stays the same.</div>
                 <form id="profile-form" onsubmit="event.preventDefault();saveProfile()">
                     <label>School name<input id="ed-name" maxlength="120" required></label>
                     <div class="ed-two">
@@ -609,7 +615,12 @@
                         <label>Mobile 1<input id="ed-mobile1" type="tel" maxlength="16" required></label>
                         <label>Mobile 2<input id="ed-mobile2" type="tel" maxlength="16"></label>
                     </div>
-                    <label>Email<input id="ed-email" type="email" maxlength="120" required></label>
+                    <label>Email<input id="ed-email" type="email" maxlength="120" required oninput="edMailCode(false)"></label>
+                    <div id="ed-otp-box" hidden>
+                        <div class="ed-otp-note" id="ed-otp-note"></div>
+                        <label>Code from that email<input id="ed-otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 digits"></label>
+                        <button type="button" class="ed-link" onclick="document.getElementById('ed-otp').value='';saveProfile()">Send a new code</button>
+                    </div>
                     <label>Logo (JPG or PNG)<input id="ed-logo" type="file" accept="image/png,image/jpeg"></label>
                     <div class="sm-error" id="ed-error"></div>
                     <div class="sm-actions">
@@ -1164,7 +1175,14 @@ function openProfileEdit() {
     set('ed-name', d.name); set('ed-location', a.location); set('ed-city', a.city); set('ed-district', a.district); set('ed-state', a.state);
     set('ed-mobile1', c.mobile1); set('ed-mobile2', c.mobile2); set('ed-email', c.email); set('ed-logo', '');
     document.getElementById('ed-error').classList.remove('show');
+    edMailCode(false);
     document.getElementById('profile-modal').classList.add('show');
+}
+/** The field for the code that the server sent to a new email address (text = what the server says about it). */
+function edMailCode(text) {
+    document.getElementById('ed-otp-box').hidden = !text;
+    if (text) document.getElementById('ed-otp-note').textContent = '✉️ ' + text;
+    document.getElementById('ed-otp').value = '';
 }
 function closeProfileEdit() { document.getElementById('profile-modal').classList.remove('show'); }
 
@@ -1198,6 +1216,7 @@ async function saveProfile() {
     [['mobile1', 'ed-mobile1'], ['mobile2', 'ed-mobile2'], ['email', 'ed-email']].forEach(([k, id]) => { if (v(id) !== (c[k] || '')) contacts[k] = v(id); });
     if (Object.keys(address).length) body.address = address;
     if (Object.keys(contacts).length) body.contacts = contacts;
+    if (contacts.email !== undefined && v('ed-otp')) body.emailOtp = v('ed-otp');
     const file = document.getElementById('ed-logo').files[0];
     if (!Object.keys(body).length && !file) return closeProfileEdit();
 
@@ -1205,7 +1224,14 @@ async function saveProfile() {
     try {
         if (Object.keys(body).length) {
             closeProfileEdit();          // the code window comes on top
-            await withSecurityCode(code => apiPut(API_ENDPOINTS.INSTITUTION_PROFILE, securityCodeBody(body, code), true));
+            const mail = await withSecurityCode(code => apiPut(API_ENDPOINTS.INSTITUTION_PROFILE, securityCodeBody(body, code), true)
+                .then(() => null, e => { if (e.code !== 'EMAIL_OTP') throw e; return e.message; }));
+            if (mail) {                  // nothing is saved yet: first the code from the new address
+                document.getElementById('profile-modal').classList.add('show');
+                edMailCode(mail);
+                document.getElementById('ed-otp').focus();
+                return;
+            }
         }
         if (file) {
             const form = new FormData();
@@ -1319,7 +1345,7 @@ function repCard(l) {
         '<span class="rep-period">' + reEsc(repPeriod(l)) + '</span><span class="rep-status ' + reEsc(l.status) + '">' + (ST[l.status] || reEsc(l.status)) + '</span></div>' +
         stats + (to ? '<div class="rep-to">' + to + '</div>' : '') +
         (retry && l.lastError ? '<div class="rep-err">Reason: ' + reEsc(l.lastError) + (l.attempts < 6 ? ' · will try again on the next run' : ' · stopped after 6 tries') + '</div>' : '') +
-        '<div class="rep-when">' + (l.status === 'sending' ? 'Started ' : 'Sent ') + reWhen(l.at) + (l.attempts > 1 ? ' · ' + l.attempts + ' tries' : '') + '</div></div>';
+        '<div class="rep-when">' + (l.status === 'sending' ? 'Started ' : l.status === 'failed' ? 'Tried ' : 'Sent ') + reWhen(l.at) + (l.attempts > 1 ? ' · ' + l.attempts + ' tries' : '') + '</div></div>';
 }
 function renderReportLogs() {
     const d = reData; if (!d) return;
