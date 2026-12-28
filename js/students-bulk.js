@@ -68,6 +68,7 @@ async function handleBulkUpload(e) {
         return;
     }
     
+    if (!sessionKnown()) return;
     try {
         showLoading('Uploading students...');
         
@@ -75,7 +76,7 @@ async function handleBulkUpload(e) {
         const formData = new FormData();
         formData.append('file', file);
         formData.append('classId', classId);
-        if (typeof joinsInValue === 'function' && joinsInValue('bulk')) formData.append('joinsIn', joinsInValue('bulk'));
+        if (joinsIn()) formData.append('joinsIn', joinsIn());
         
         console.log('📤 Uploading file:', file.name);
         console.log('📤 Class ID:', classId);
@@ -100,7 +101,7 @@ async function handleBulkUpload(e) {
                 total: stats.total || 0,
                 successful: stats.successful || 0,
                 failed: stats.failed || 0,
-                totalInClass: stats.totalInClass || 0,
+                totalInClass: NEW_ADMISSIONS ? (await newAdmissionCounts())[classId] || 0 : stats.totalInClass || 0,
                 errors: stats.errors || [],
                 successMessage: response.message || 'Upload completed'
             });

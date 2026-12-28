@@ -116,9 +116,9 @@ function showError(message) {
 
 async function loadClassStatistics() {
     try {
-        const classesResponse = await apiGet(API_ENDPOINTS.CLASSES, true);
+        const [classesResponse, next] = await Promise.all([apiGet(API_ENDPOINTS.CLASSES, true), NEW_ADMISSIONS ? newAdmissionCounts() : null]);
         if (classesResponse.success) {
-            classStatistics = classesResponse.data;
+            classStatistics = next ? classesResponse.data.map(c => ({ ...c, studentCount: next[c._id] || 0 })) : classesResponse.data;
             displayClassStatistics();
         }
     } catch (error) {
@@ -175,7 +175,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // links can open a tab directly, e.g. part1-basic-info.html#students (Sessions page → new admissions)
     const startTab = (location.hash || '').replace('#', '');
-    showSection(['designations', 'classes', 'staff', 'subjects', 'students', 'hierarchy'].includes(startTab) ? startTab : 'designations');
+    if (NEW_ADMISSIONS) startNewAdmissions();
+    showSection(NEW_ADMISSIONS ? 'students' : ['designations', 'classes', 'staff', 'subjects', 'students', 'hierarchy'].includes(startTab) ? startTab : 'designations');
 
     loadJoinChoice();
     loadDesignations();
@@ -360,8 +361,8 @@ async function loadClasses() {
             classesData = response.data;
             displayClasses();
             if (currentSection === 'students') {
-                classStatistics = classesData;
-                displayClassStatistics();
+                if (NEW_ADMISSIONS) loadClassStatistics();      // counts of the next session only
+                else { classStatistics = classesData; displayClassStatistics(); }
             }
         }
     } catch (error) {
@@ -700,7 +701,7 @@ async function loadStudents(page = 1) {
 
 function loadAllStudents() {
     document.getElementById('search-student').value = '';
-    document.getElementById('student-status-filter').value = 'all';
+    document.getElementById('student-status-filter').value = NEW_ADMISSIONS ? 'next' : 'all';
     return loadStudents();
 }
 
@@ -890,12 +891,28 @@ function showStudentStatusHistory(id) {
     document.body.appendChild(ov);
 }
 
-/* ── "Joins in" on Add Student / bulk upload ──────────────────────────────────────────────────
- * Shown only after next session is created on the Sessions page and before the school switches to
- * it. "Next session" saves the student straight into that session: no fees, lists or dues of this
- * session count them, and the Sessions page lists them under "New admissions".
+/* ── New admissions of the next session (CEO, Dec 2026) ───────────────────────────────────────
+ * New Session page → "Add a new admission" opens this page as part1-basic-info.html?new=next : then
+ * everything here is about the next session only. Its new admissions are listed and counted, and a
+ * student added here is saved into it (no fees, lists or dues of this session count them).
+ * Opened in the normal way, everything is about the current session. So nobody is asked which one.
  */
-let joinChoice = null; // { current, next, currentLabel, nextLabel }
+const NEW_ADMISSIONS = new URLSearchParams(location.search).get('new') === 'next';
+const NEW_ADMISSIONS_URL = 'part1-basic-info.html?new=next#students';
+let joinChoice = null; // { current, next, currentLabel, nextLabel }: only while the next session is created and not yet switched to
+
+function startNewAdmissions() {
+    document.getElementById('section-tabs').style.display = 'none';
+    document.getElementById('student-status-filter').value = 'next';
+    document.querySelector('.status-filter-wrap').style.display = 'none';
+}
+
+/** { classId: number of new admissions of the next session } */
+async function newAdmissionCounts() {
+    const r = await apiGet(API_ENDPOINTS.STUDENTS + '?isActive=next&limit=9999&_t=' + Date.now(), true), n = {};
+    (r.data || []).forEach(s => { const id = s.classId && s.classId._id ? s.classId._id : s.classId; n[id] = (n[id] || 0) + 1; });
+    return n;
+}
 
 async function loadJoinChoice() {
     try {
@@ -903,42 +920,34 @@ async function loadJoinChoice() {
         const r = await apiGet(url, true);
         const d = r && r.success ? r.data : null;
         joinChoice = d && d.nextPrepared ? { current: d.current, next: d.next, currentLabel: d.currentLabel, nextLabel: d.nextLabel } : null;
+        // the school has switched meanwhile, or the next session is not created: the normal page
+        if (NEW_ADMISSIONS && d && !d.nextPrepared) { location.replace('part1-basic-info.html#students'); return; }
+        const year = d && (NEW_ADMISSIONS ? d.nextLabel : d.currentLabel);
+        if (year) document.getElementById('overview-session').textContent = ' · ' + year;
     } catch (e) {
         joinChoice = null; // no session access: the form stays as before
     }
-    ['student', 'bulk'].forEach(fillJoinSelect);
-    // the students list can show next session's new admissions on their own (hidden everywhere else)
-    const nextOpt = document.getElementById('student-status-next');
-    if (nextOpt) {
-        nextOpt.style.display = joinChoice ? '' : 'none';
-        if (joinChoice) nextOpt.textContent = `🟣 New admissions for ${joinChoice.nextLabel}`;
+    const note = document.getElementById('session-note');
+    if (!joinChoice) { note.style.display = 'none'; return; }
+    note.className = NEW_ADMISSIONS ? 'session-note next' : 'session-note';
+    note.innerHTML = NEW_ADMISSIONS
+        ? `<b>🟣 New admissions for ${joinChoice.nextLabel}</b><span>Everything on this page is only for ${joinChoice.nextLabel}. Students added here are not shown anywhere in ${joinChoice.currentLabel}.</span><a href="sessions.html">← Back to New Session</a>`
+        : `<b>📅 Session ${joinChoice.currentLabel}</b><span>Students added here join now, in ${joinChoice.currentLabel}.</span><a href="${NEW_ADMISSIONS_URL}">New admissions for ${joinChoice.nextLabel} →</a>`;
+    note.style.display = '';
+    if (NEW_ADMISSIONS) {
+        document.getElementById('students-heading').textContent = `🎓 New admissions for ${joinChoice.nextLabel}`;
+        document.getElementById('students-list-heading').textContent = `📊 New admissions for ${joinChoice.nextLabel}`;
     }
 }
 
-function fillJoinSelect(pre) {
-    const wrap = document.getElementById(pre + '-joins-wrap');
-    const sel = document.getElementById(pre + '-joins');
-    if (!wrap || !sel) return;
-    if (!joinChoice) { wrap.style.display = 'none'; sel.innerHTML = ''; return; }
-    sel.innerHTML =
-        `<option value="">Now - ${joinChoice.currentLabel} (current session)</option>` +
-        `<option value="${joinChoice.next}">Next session - ${joinChoice.nextLabel} (new admission)</option>`;
-    wrap.style.display = '';
-    const hint = document.getElementById(pre + '-joins-hint');
-    const showHint = () => {
-        if (!hint) return;
-        hint.textContent = sel.value
-            ? `Saved only in ${joinChoice.nextLabel}, in the class chosen above. No ${joinChoice.currentLabel} fees, and not shown in this year's fee lists.`
-            : `Studies now: pays ${joinChoice.currentLabel} fees.`;
-        hint.style.color = sel.value ? '#7c3aed' : '';
-    };
-    sel.onchange = showHint;
-    showHint();
-}
+/** The session a student added on this page joins: undefined = the current one. */
+function joinsIn() { return NEW_ADMISSIONS && joinChoice ? joinChoice.next : undefined; }
 
-function joinsInValue(pre) {
-    const sel = document.getElementById(pre + '-joins');
-    return joinChoice && sel && sel.value ? sel.value : undefined;
+/** A new admission must never be saved into this session because the session was not loaded yet. */
+function sessionKnown() {
+    if (!NEW_ADMISSIONS || joinChoice) return true;
+    showError('The session could not be loaded yet. Check the internet and load the page again.');
+    return false;
 }
 
 /** Roll no., admission no., gender and blood group from the add / edit form ('' clears a field on edit). */
@@ -981,6 +990,7 @@ async function handleAddStudent(e) {
         return;
     }
 
+    if (!sessionKnown()) return;
     if (!validateMobile(mobileNo)) {
         showError('Please enter a valid 10-digit mobile number starting with 6-9');
         return;
@@ -1003,13 +1013,13 @@ async function handleAddStudent(e) {
             simpleAddress: simpleAddress || undefined,
             whatsappNo:    whatsappNo || undefined,
             ...cardInputs('student'),
-            joinsIn:       joinsInValue('student')
+            joinsIn:       joinsIn()
         }, true);
         hideLoading();
 
         if (response.success) {
-            const classResponse = await apiGet(API_ENDPOINTS.CLASSES + '/' + classId, true);
-            const totalInClass  = classResponse.success ? classResponse.data.studentCount : 1;
+            const classResponse = NEW_ADMISSIONS ? null : await apiGet(API_ENDPOINTS.CLASSES + '/' + classId, true);
+            const totalInClass  = NEW_ADMISSIONS ? (await newAdmissionCounts())[classId] || 1 : classResponse.success ? classResponse.data.studentCount : 1;
 
             showBulkUploadResultsModal({
                 className: classesData.find(c => c._id === classId)?.className || 'Class',
@@ -1020,9 +1030,6 @@ async function handleAddStudent(e) {
             });
 
             document.getElementById('add-student-form').reset();
-            fillJoinSelect('student');
-            // a next-session student is not in this year's list: show the new admissions list instead
-            if (response.joinsIn) document.getElementById('student-status-filter').value = 'next';
             const studentMobileInput = document.getElementById('student-mobile');
             if (studentMobileInput) studentMobileInput.classList.remove('phone-valid', 'phone-invalid');
             if (waInput) waInput.classList.remove('phone-valid', 'phone-invalid');
@@ -1455,7 +1462,7 @@ async function openClassStudentsModal(classId) {
 async function csmFetchPage(page) {
     try {
         const token = localStorage.getItem('token');
-        const url = `${API_ENDPOINTS.STUDENTS}?classId=${csmState.classId}&isActive=true&limit=${CSM_PAGE_SIZE}&page=${page}&sortBy=name&sortOrder=asc`;
+        const url = `${API_ENDPOINTS.STUDENTS}?classId=${csmState.classId}&isActive=${NEW_ADMISSIONS ? 'next' : 'true'}&limit=${CSM_PAGE_SIZE}&page=${page}&sortBy=name&sortOrder=asc`;
 
         const response = await fetch(url, {
             headers: { 'Authorization': `Bearer ${token}` }
@@ -1477,7 +1484,8 @@ async function csmFetchPage(page) {
 
         // Update subtitle
         document.getElementById('csm-subtitle').textContent =
-            `${csmState.totalCount} student${csmState.totalCount !== 1 ? 's' : ''} total`;
+            NEW_ADMISSIONS ? `${csmState.totalCount} new admission${csmState.totalCount !== 1 ? 's' : ''}${joinChoice ? ' for ' + joinChoice.nextLabel : ''}`
+                : `${csmState.totalCount} student${csmState.totalCount !== 1 ? 's' : ''} total`;
 
         csmRenderList();
         csmRenderPagination();

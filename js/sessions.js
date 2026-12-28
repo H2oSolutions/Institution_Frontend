@@ -280,7 +280,7 @@
     var O = S.order, P = S.info.pair;
     if (!O) return;
     var rows = O.classes;
-    var allSet = rows.every(function (c) { var s = S.orderSel[c._id]; return c.studentCount === 0 || s.isFinal || s.next.length; });
+    var unset = rows.filter(function (c) { var s = S.orderSel[c._id]; return c.studentCount > 0 && !s.isFinal && !s.next.length; });
     var done = O.allSet && !S.orderDirty;
     var h = stepHead(2, 'Class mapping: where each class goes in ' + label(P.to), done) +
       '<div class="sub">Click the class(es) each class goes to. <b>One class</b> &rarr; promoted in one click. <b>Two or more</b> &rarr; you pick each student\'s class. ' +
@@ -297,8 +297,11 @@
             '<button type="button" class="chip last' + (sel.isFinal ? ' on' : '') + '" data-c="' + c._id + '" data-last="1">Last class (not promoted)</button>' +
             '</div></td></tr>';
         }).join('') + '</tbody></table></div>' : '<div class="empty">No classes yet. Add them in Part 1 &rarr; Classes.</div>') +
-      '<div class="row" style="margin-top:12px"><button type="button" class="btn" id="s2-save"' + (S.orderDirty || !O.allSet ? '' : ' disabled') + '>Save class mapping</button>' +
-      (allSet ? '' : '<span class="muted">Every class with students needs a class to go to (or "Last class").</span>') + '</div>';
+      '<div class="row" style="margin-top:12px">' + (done
+        ? '<span class="saved-pill">&#10003; Class mapping saved</span><span class="muted">To change it, click a class above.</span>'
+        : '<button type="button" class="btn" id="s2-save">Save class mapping</button>' +
+          (unset.length ? '<span class="muted">Still to choose (a class to go to, or "Last class"): <b>' + unset.map(function (c) { return esc(c.className); }).join(', ') + '</b></span>'
+            : '<span class="muted">Not saved yet.</span>')) + '</div>';
     $('step2').innerHTML = h;
     Array.prototype.forEach.call($('step2').querySelectorAll('.chip'), function (ch) {
       ch.onclick = function () {
@@ -314,7 +317,7 @@
         renderStep2();
       };
     });
-    $('s2-save').onclick = saveOrder;
+    if ($('s2-save')) $('s2-save').onclick = saveOrder;
   }
   function saveOrder() {
     var b = $('s2-save');
@@ -513,9 +516,9 @@
   function admissionsHtml() {
     var A = S.admissions, P = S.info.pair;
     var marked = A.marked || [], cand = A.candidates || [];
-    return '<div class="sub">A new student who starts only in ' + esc(P.to) + ': go to <a href="part1-basic-info.html#students">Part 1 &rarr; Students &rarr; Add Student</a>, choose their ' + esc(P.to) + ' class and <b>Joins in: ' + esc(label(P.to)) + '</b>. ' +
+    return '<div class="sub">New students who start in ' + esc(label(P.to)) + '. Add them with the button below: that page is only for ' + esc(P.to) + '. ' +
         'They ' + (showFees() ? 'pay no ' + esc(P.from) + ' fees, ' : '') + 'are not shown anywhere in ' + esc(P.from) + ', and appear in the list below by themselves.</div>' +
-      '<div class="row" style="margin:8px 0 12px"><a class="btn sec sm" href="part1-basic-info.html#students" style="text-decoration:none">+ Add a new admission</a></div>' +
+      '<div class="row" style="margin:8px 0 12px"><a class="btn sec sm" href="part1-basic-info.html?new=next#students" style="text-decoration:none">+ Add a new admission</a></div>' +
       '<div class="k" style="font-weight:800;margin-bottom:6px">New admissions for ' + esc(label(P.to)) + ' (' + marked.length + ')</div>' +
       (marked.length ? '<div class="tbl-wrap" style="margin-bottom:10px"><table><thead><tr><th>Student</th><th>Class in ' + esc(P.to) + '</th><th></th></tr></thead><tbody>' +
         marked.map(function (s) {

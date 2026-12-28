@@ -1,10 +1,11 @@
-// js/activity-management.js — Activity Management: prizes, certificates, TC, CC, register.
+// js/activity-management.js — Activity Management: prizes with their certificates, TC, CC, register.
 // Server: /api/activity (controllers/activityController.js). Printing builds the pages in #print-area.
 (function () {
   'use strict';
 
   var API = (typeof API_BASE_URL !== 'undefined' ? API_BASE_URL : '') + '/activity';
-  var S = { meta: null, students: {}, picks: { p: {}, c: {} }, code: null, codeAt: 0, design: { cert: 'classic', tc: 'classic', cc: 'classic' } };
+  // give: the ticked students (also of other classes): { studentId: { s: student, pos: '1st' } }
+  var S = { meta: null, students: {}, give: {}, cls: null, need: false, prizes: [], open: {}, all: false, code: null, codeAt: 0, design: { cert: 'classic', tc: 'classic', cc: 'classic' } };
   var DESIGN_NAMES = { cert: { classic: 'Classic gold', modern: 'Modern blue', royal: 'Royal maroon' }, doc: { classic: 'Classic', modern: 'Modern', formal: 'Formal' } };
   try { ['cert', 'tc', 'cc'].forEach(function (g) { var v = localStorage.getItem('actDesign_' + g); if (v) S.design[g] = v; }); } catch (e) { /* */ }
   function setDesign(g, v) { S.design[g] = v; try { localStorage.setItem('actDesign_' + g, v); } catch (e) { /* */ } }
@@ -18,6 +19,7 @@
   function iso(d) { if (!d) return ''; var x = new Date(d); if (isNaN(x)) return ''; var o = new Date(x.getTime() - x.getTimezoneOffset() * 60000); return o.toISOString().slice(0, 10); }
   function today() { return iso(new Date()); }
   function toast(msg, err) {
+    Array.prototype.forEach.call(document.querySelectorAll('.toast'), function (old) { old.remove(); });      // never two on top of each other
     var t = document.createElement('div'); t.className = 'toast' + (err ? ' err' : ''); t.textContent = msg;
     document.body.appendChild(t); setTimeout(function () { t.remove(); }, err ? 5000 : 3000);
   }
@@ -78,106 +80,238 @@
     return req('GET', API + '/students?classId=' + encodeURIComponent(classId) + (inactive ? '&inactive=1' : '')).then(function (j) { S.students[key] = j.data; return j.data; });
   }
 
-  // checkbox list of a class's students (prizes, certificates)
-  function renderPicks(box, list, pickKey, countEl) {
-    var P = S.picks[pickKey] = {};
-    if (!list.length) { box.innerHTML = '<div class="empty">No students in this class.</div>'; countEl.textContent = ''; return; }
-    box.innerHTML = '<label class="pick" style="background:#fff;font-weight:800;text-transform:none;letter-spacing:0;font-size:13px;color:var(--text)"><input type="checkbox" data-all> Select all (' + list.length + ')</label>' +
-      list.map(function (s) {
-        return '<label class="pick" style="text-transform:none;letter-spacing:0;font-size:14px;color:var(--text);font-weight:600"><input type="checkbox" data-sid="' + s.studentId + '"> <span>' + esc(s.name) +
-          ' <span class="m">S/O ' + esc(s.fatherName || '-') + (s.rollNo ? ' · Roll ' + esc(s.rollNo) : '') + '</span></span></label>';
-      }).join('');
-    function count() { var n = Object.keys(P).filter(function (k) { return P[k]; }).length; countEl.textContent = n ? n + ' selected' : ''; }
-    box.querySelector('[data-all]').onchange = function (e) {
-      Array.prototype.forEach.call(box.querySelectorAll('[data-sid]'), function (c) { c.checked = e.target.checked; P[c.getAttribute('data-sid')] = e.target.checked; });
-      count();
-    };
-    Array.prototype.forEach.call(box.querySelectorAll('[data-sid]'), function (c) { c.onchange = function () { P[c.getAttribute('data-sid')] = c.checked; count(); }; });
-    count();
+  /* ───────────────────────── prizes: the form ───────────────────────── */
+
+  var TOOK_PART = 'Participation';      // always there: a certificate for a student who won nothing
+  function positions() { return ((S.meta && S.meta.positions) || ['1st', '2nd', '3rd', 'Special prize', 'Consolation prize']).concat(TOOK_PART); }
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+  function chips(on) {
+    return positions().map(function (p) { return '<button type="button" class="chip' + (p === on ? ' on' : '') + '" data-pos="' + esc(p) + '" aria-pressed="' + (p === on) + '">' + esc(p) + '</button>'; }).join('');
   }
-  function picked(key) { var P = S.picks[key] || {}; return Object.keys(P).filter(function (k) { return P[k]; }); }
+  function given() { return Object.keys(S.give); }
+  function without() { return given().filter(function (id) { return !S.give[id].pos; }); }
 
-  /* ───────────────────────── prizes ───────────────────────── */
-
+  function studentRow(s, withClass) {
+    var g = S.give[s.studentId];
+    return '<div class="pick' + (g ? ' on' : '') + (g && !g.pos && S.need ? ' need' : '') + '" data-row="' + s.studentId + '"><label><input type="checkbox" data-sid="' + s.studentId + '"' + (g ? ' checked' : '') + '><span>' + esc(s.name) +
+      ' <span class="m">' + (withClass ? esc(s.className) + ' · ' : '') + 'S/O ' + esc(s.fatherName || '-') + (s.rollNo ? ' · Roll ' + esc(s.rollNo) : '') + '</span></span></label>' +
+      (g ? '<div class="chips" role="group" aria-label="Position of ' + esc(s.name) + '">' + chips(g.pos) + '</div>' : '') + '</div>';
+  }
+  function renderStudents() {
+    var box = $('p-students'), list = S.cls, here = {};
+    (list || []).forEach(function (s) { here[s.studentId] = 1; });
+    var others = given().filter(function (id) { return !here[id]; });
+    box.innerHTML = (others.length ? '<div class="pick other">Already ticked in other classes</div>' + others.map(function (id) { return studentRow(S.give[id].s, true); }).join('') : '') +
+      (!list ? '<div class="empty">' + ($('p-class').value ? 'Loading…' : 'Choose a class') + '</div>'
+        : !list.length ? '<div class="empty">No students in this class.</div>'
+          : '<div class="pick all"><label><input type="checkbox" data-all> Select all (' + list.length + ')</label></div>' + list.map(function (s) { return studentRow(s, false); }).join(''));
+    summary();
+  }
+  /** what is ticked: the "Select all" box, the number, and one tap for everybody who has no position yet */
+  function summary() {
+    var n = given().length, none = without().length, all = $('p-students').querySelector('[data-all]');
+    if (!none) S.need = false;
+    if (all) { var t = S.cls.filter(function (s) { return S.give[s.studentId]; }).length; all.checked = t === S.cls.length; all.indeterminate = t > 0 && t < S.cls.length; }
+    $('p-count').textContent = n ? plural(n, 'student', 'students') + ' ticked' + (none ? ', ' + none + ' without a position' : '') : '';
+    $('p-rest').hidden = none < 2;
+    $('p-rest').innerHTML = none < 2 ? '' : '<span>' + none + ' ticked students have no position yet. The same for all of them:</span><div class="chips">' + chips('') + '</div>';
+  }
+  function redrawRow(id, focus) {
+    var el = $('p-students').querySelector('[data-row="' + id + '"]'), s = (S.give[id] || {}).s || (S.cls || []).filter(function (x) { return x.studentId === id; })[0];
+    if (!el || !s || !(S.cls || []).some(function (x) { return x.studentId === id; })) { renderStudents(); return; }
+    el.outerHTML = studentRow(s, false);
+    var again = focus && $('p-students').querySelector('[data-row="' + id + '"] ' + focus); if (again) again.focus();
+    summary();
+  }
+  function onTick(e) {
+    var c = e.target, id = c.getAttribute('data-sid');
+    if (c.hasAttribute('data-all')) {
+      S.cls.forEach(function (s) { if (!c.checked) delete S.give[s.studentId]; else if (!S.give[s.studentId]) S.give[s.studentId] = { s: s, pos: '' }; });
+      renderStudents(); return;
+    }
+    if (!id) return;
+    if (c.checked) S.give[id] = { s: S.cls.filter(function (s) { return s.studentId === id; })[0], pos: '' }; else delete S.give[id];
+    redrawRow(id, 'input');
+  }
+  function onChip(e) {
+    var b = e.target.closest('[data-pos]'); if (!b) return;
+    var pos = b.getAttribute('data-pos'), row = b.closest('[data-row]');
+    if (!row) { without().forEach(function (id) { S.give[id].pos = pos; }); renderStudents(); return; }        // the bar "same for all of them"
+    var id = row.getAttribute('data-row'); S.give[id].pos = S.give[id].pos === pos ? '' : pos;
+    redrawRow(id, '.chip[data-pos="' + (window.CSS && CSS.escape ? CSS.escape(pos) : pos) + '"]');
+  }
   function onPrizeClass() {
     var cid = $('p-class').value;
-    if (!cid) { S.picks.p = {}; $('p-students').innerHTML = '<div class="empty">Choose a class</div>'; $('p-count').textContent = ''; return; }
-    $('p-students').innerHTML = '<div class="empty">Loading…</div>';
-    S.picks.p = {};
+    S.cls = null; renderStudents();
+    if (!cid) return;
     // only the class chosen now may fill the list, not a slow answer for the class before
-    loadStudents(cid).then(function (list) { if ($('p-class').value === cid) renderPicks($('p-students'), list, 'p', $('p-count')); })
+    loadStudents(cid).then(function (list) { if ($('p-class').value === cid) { S.cls = list; renderStudents(); } })
       .catch(function (e) { if ($('p-class').value === cid) $('p-students').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
   }
-  function savePrize() {
-    var ids = picked('p');
-    var body = { studentIds: ids, kind: $('p-kind').value, event: $('p-event').value.trim(), position: $('p-pos').value, level: $('p-level').value, date: $('p-date').value, note: $('p-note').value.trim() };
+  /* the title: Achievement, Merit, or the school's own ones; the last line of the list makes a new one */
+  var OWN = 'own:', NEW = 'new';
+  function ownTitle() { var v = $('p-kind').value; return v.indexOf(OWN) === 0 ? v.slice(OWN.length) : ''; }
+  function fillTitles(want) {
+    var own = S.meta && S.meta.titles;                    // a server from before own titles: only the first two
+    $('p-kind').innerHTML = '<option value="prize">' + TITLES.prize + '</option><option value="merit">' + TITLES.merit + '</option>' +
+      (own || []).map(function (t) { return '<option value="' + esc(OWN + t) + '">' + esc(t) + '</option>'; }).join('') +
+      (own ? '<option value="' + NEW + '">+ Create / remove a title…</option>' : '');
+    $('p-kind').value = want; if ($('p-kind').selectedIndex < 0) $('p-kind').value = 'prize';
+    S.title = $('p-kind').value;
+  }
+  function onTitle() {
+    if ($('p-kind').value === NEW) { $('p-kind').value = S.title; ownTitles(); return; }
+    S.title = $('p-kind').value; look(); renderPicker('d-cert', 'cert');
+    try { localStorage.setItem('actTitle', S.title); } catch (e) { /* */ }
+  }
+  function look() { $('p-look').textContent = $('p-kind').selectedOptions[0].text + ', ' + DESIGN_NAMES.cert[S.design.cert]; }
+
+  function savePrizes(print) {
+    var ids = given(), event = $('p-event').value.trim(), none = without(), order = positions();
     if (!ids.length) { toast('Tick the students first', true); return; }
-    if (!body.event) { toast('Enter the event / activity', true); return; }
-    var b = $('p-save'); b.disabled = true;
+    if (!event) { toast('Enter the event / activity', true); $('p-event').focus(); return; }
+    if (none.length) {
+      S.need = true; renderStudents();
+      var first = $('p-students').querySelector('.need'); if (first) first.scrollIntoView({ block: 'center' });
+      toast('Choose a position for ' + (none.length === 1 ? S.give[none[0]].s.name : none.length + ' students'), true); return;
+    }
+    if (!S.meta || !S.meta.positions) { toast('The server is being updated. Try again in a few minutes.', true); return; }
+    ids.sort(function (a, b) { return order.indexOf(S.give[a].pos) - order.indexOf(S.give[b].pos) || S.give[a].s.name.localeCompare(S.give[b].s.name); });
+    var body = { event: event, level: $('p-level').value, date: $('p-date').value, kind: ownTitle() ? 'prize' : $('p-kind').value, title: ownTitle(), text: $('p-text').value.trim(), note: $('p-note').value.trim(),
+      rows: ids.map(function (id) { return { studentId: id, position: S.give[id].pos }; }) };
+    var B = [$('p-save'), $('p-print')]; B.forEach(function (b) { b.disabled = true; });
     req('POST', API + '/achievements', body).then(function (j) {
       toast(j.message);
-      $('p-event').value = ''; $('p-note').value = '';
-      onPrizeClass();
-      return loadPrizes();
-    }).catch(function (e) { toast(e.message, true); }).then(function () { b.disabled = false; });
+      S.give = {}; S.need = false; ['p-event', 'p-text', 'p-note', 'p-filter', 'p-find'].forEach(function (id) { $(id).value = ''; });
+      renderStudents();
+      S.open = {}; S.open[eventKey({ event: event, level: body.level, date: body.date || new Date() })] = true;
+      return print ? printPrizes(j.data.ids, 'Saved, but the certificates could not be made: ') : loadPrizes();
+    }).catch(function (e) { toast(e.message, true); }).then(function () { B.forEach(function (b) { b.disabled = false; }); });
   }
+
+  /* the school's own positions: "Best actor", "Consolation prize" … */
+  function ownPositions() {
+    ownList({
+      url: '/positions', name: 'Positions', one: 'New position', max: 30, back: 'p-own', keep: 'Prizes already saved keep it.',
+      sub: 'Write your own position, for example: Best actor, Consolation prize, Runner-up.',
+      fixed: function (p) { return p === TOOK_PART; }, list: positions,
+      changed: function (d) {
+        S.meta.positions = d.positions;
+        given().forEach(function (id) { if (positions().indexOf(S.give[id].pos) < 0) S.give[id].pos = ''; });
+        renderStudents();
+      },
+    });
+  }
+  /* the school's own certificate titles: a new one is chosen at once */
+  function ownTitles() {
+    var first = [TITLES.prize, TITLES.merit];
+    ownList({
+      url: '/titles', name: 'Certificate titles', one: 'New title', max: 45, back: 'p-kind', keep: 'Certificates already saved keep it.',
+      sub: 'Write your own title, for example: Certificate of Excellence, Certificate of Appreciation. It is printed for every student you save with it.',
+      fixed: function (t) { return first.indexOf(t) >= 0; }, list: function () { return first.concat(S.meta.titles); },
+      changed: function (d, added) { S.meta.titles = d.titles; fillTitles(added ? OWN + d.titles[d.titles.length - 1] : S.title); onTitle(); },
+    });
+  }
+  /** a small window with a list of names: add one, remove one (owner's code) */
+  function ownList(o) {
+    var bg = document.createElement('div'); bg.className = 'modal-bg';
+    bg.innerHTML = '<div class="modal" role="dialog" aria-label="' + o.name + '"><h3>' + o.name + '</h3><div class="sub">' + o.sub + '</div>' +
+      '<div class="row" style="flex-wrap:nowrap"><input id="op-name" maxlength="' + o.max + '" autocomplete="off" aria-label="' + o.one + '" placeholder="' + o.one + '"><button type="button" class="btn" id="op-add">Add</button></div>' +
+      '<div class="own-list" id="op-list"></div><div class="row" style="justify-content:flex-end"><button type="button" class="btn sec sm" id="op-done">Done</button></div></div>';
+    document.body.appendChild(bg);
+    var inp = bg.querySelector('#op-name'), add = bg.querySelector('#op-add');
+    function draw() {
+      bg.querySelector('#op-list').innerHTML = o.list().map(function (p) {
+        return '<div class="own"><span>' + esc(p) + '</span>' + (o.fixed(p) ? '<span class="muted">always there</span>' : '<button type="button" class="btn red sm" data-rm="' + esc(p) + '">Remove</button>') + '</div>';
+      }).join('');
+    }
+    function changed(j, added) { o.changed(j.data, added); draw(); toast(j.message); }
+    function close() { bg.remove(); document.removeEventListener('keydown', esckey); $(o.back).focus(); }
+    function esckey(e) { var open = document.querySelectorAll('.modal-bg'); if (e.key === 'Escape' && open[open.length - 1] === bg) close(); }      // not while the security code is asked
+    add.onclick = function () {
+      var name = inp.value.trim(); if (!name) { inp.focus(); return; }
+      add.disabled = true;
+      req('POST', API + o.url, { name: name }).then(function (j) { inp.value = ''; changed(j, true); })
+        .catch(function (e) { toast(e.message, true); }).then(function () { add.disabled = false; inp.focus(); });
+    };
+    inp.onkeydown = function (e) { if (e.key === 'Enter') add.onclick(); };
+    bg.querySelector('#op-list').onclick = function (e) {
+      var b = e.target.closest('[data-rm]'); if (!b) return;
+      var name = b.getAttribute('data-rm');
+      if (!window.confirm('Remove "' + name + '" from the list? ' + o.keep)) return;
+      withCode(function (code) { var b = { name: name }; if (code) b.deleteCode = code; return req('DELETE', API + o.url, b); })
+        .then(function (j) { changed(j, false); }).catch(function (e) { if (e.message !== 'Cancelled') toast(e.message, true); });
+    };
+    bg.querySelector('#op-done').onclick = close;
+    bg.onmousedown = function (e) { if (e.target === bg) close(); };
+    document.addEventListener('keydown', esckey);
+    draw(); inp.focus();
+  }
+
+  /* ───────────────────────── prizes: the saved ones, one box per event ───────────────────────── */
+
+  function eventKey(r) { return [String(r.event).trim().replace(/\s+/g, ' ').toLowerCase(), r.level || '', iso(r.date)].join('|'); }
+  function resultOf(r) { return r.kind === 'participation' ? TOOK_PART : r.position === 'Special' ? 'Special prize' : r.position || KIND[r.kind]; }
+  function rank(r) { var i = positions().indexOf(resultOf(r)); return r.kind === 'participation' ? 1000 : i < 0 ? 900 : i; }
+
   function loadPrizes() {
     var cid = $('p-filter').value;
-    $('p-list-title').textContent = 'Prizes & achievements — ' + (S.meta ? S.meta.sessionLabel : '');
+    $('p-list-title').textContent = 'Saved prizes — ' + (S.meta ? S.meta.sessionLabel : '');
     return req('GET', API + '/achievements' + (cid ? '?classId=' + encodeURIComponent(cid) : '')).then(function (j) {
       if ($('p-filter').value !== cid) return;
-      var rows = j.data;
-      if (!rows.length) { $('p-list').innerHTML = '<div class="empty">Nothing saved yet.</div>'; return; }
-      $('p-list').innerHTML = '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Student</th><th>Event</th><th>Result</th><th>Date</th><th></th></tr></thead><tbody>' +
-        rows.map(function (r) {
-          return '<tr><td><b>' + esc(r.studentName) + '</b><div class="muted">' + esc(r.className) + (r.fatherName ? ' · S/O ' + esc(r.fatherName) : '') + '</div></td>' +
-            '<td>' + esc(r.event) + (r.level ? '<div class="muted">' + esc(r.level) + ' level</div>' : '') + (r.note ? '<div class="muted">' + esc(r.note) + '</div>' : '') + '</td>' +
-            '<td><span class="tag t-' + r.kind + '">' + KIND[r.kind] + '</span>' + (r.position ? ' <b>' + esc(r.position) + '</b>' : '') + '</td>' +
-            '<td style="white-space:nowrap">' + day(r.date) + '</td>' +
-            '<td style="white-space:nowrap;text-align:right">' +
-            (r.certificate ? '<button type="button" class="btn sec sm" data-reprint="' + r.certificate._id + '" title="' + esc(r.certificate.serialNo) + '">Reprint certificate</button>'
-              : '<button type="button" class="btn sm" data-cert="' + r._id + '" data-kind="' + r.kind + '">Certificate</button>') +
-            ' <button type="button" class="btn red sm" data-del="' + r._id + '">Delete</button></td></tr>';
-        }).join('') + '</tbody></table></div>';
-      Array.prototype.forEach.call($('p-list').querySelectorAll('[data-cert]'), function (b) {
-        b.onclick = function () {
-          b.disabled = true;
-          req('POST', API + '/certificates', { type: b.getAttribute('data-kind'), achievementId: b.getAttribute('data-cert'), details: { design: S.design.cert } })
-            .then(function (j) { toast(j.message); printDocs(j.data); return loadPrizes(); })
-            .catch(function (e) { b.disabled = false; toast(e.message, true); });
-        };
-      });
-      Array.prototype.forEach.call($('p-list').querySelectorAll('[data-reprint]'), function (b) { b.onclick = function () { reprint(b.getAttribute('data-reprint')); }; });
-      Array.prototype.forEach.call($('p-list').querySelectorAll('[data-del]'), function (b) {
-        b.onclick = function () {
-          if (!window.confirm('Delete this prize / achievement? (A certificate already printed stays in the Register.)')) return;
-          withCode(function (code) { return req('DELETE', API + '/achievements/' + b.getAttribute('data-del'), code ? { deleteCode: code } : {}); })
-            .then(function (j) { toast(j.message); return loadPrizes(); })
-            .catch(function (e) { if (e.message !== 'Cancelled') toast(e.message, true); });
-        };
-      });
+      S.prizes = j.data; drawPrizes();
+      if (cid) return;
+      var seen = {};                       // events of this session, offered again while typing
+      $('p-events').innerHTML = j.data.filter(function (r) { var k = r.event.trim().toLowerCase(); return seen[k] ? false : (seen[k] = true); }).slice(0, 100).map(function (r) { return '<option value="' + esc(r.event) + '">'; }).join('');
     }).catch(function (e) { $('p-list').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
   }
-
-  /* ───────────────────────── certificates ───────────────────────── */
-
-  function onCertClass() {
-    var cid = $('c-class').value;
-    if (!cid) { S.picks.c = {}; $('c-students').innerHTML = '<div class="empty">Choose a class</div>'; $('c-count').textContent = ''; return; }
-    $('c-students').innerHTML = '<div class="empty">Loading…</div>';
-    S.picks.c = {};
-    loadStudents(cid).then(function (list) { if ($('c-class').value === cid) renderPicks($('c-students'), list, 'c', $('c-count')); })
-      .catch(function (e) { if ($('c-class').value === cid) $('c-students').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  function drawPrizes() {
+    var find = $('p-find').value.trim().toLowerCase(), by = {}, evs = [];
+    S.prizes.forEach(function (r) {
+      if (find && [r.studentName, r.fatherName, r.className, r.event, resultOf(r)].join(' ').toLowerCase().indexOf(find) < 0) return;
+      var k = eventKey(r); if (!by[k]) { by[k] = { key: k, rows: [], at: '' }; evs.push(by[k]); }
+      by[k].rows.push(r); if (String(r.at || '') > by[k].at) by[k].at = String(r.at || '');
+    });
+    if (!evs.length) { $('p-list').innerHTML = '<div class="empty">' + (find ? 'Nothing found.' : 'Nothing saved yet.') + '</div>'; return; }
+    evs.sort(function (a, b) { return new Date(b.rows[0].date || 0) - new Date(a.rows[0].date || 0) || (a.at < b.at ? 1 : -1); });
+    S.shown = by;
+    var show = find || S.all ? evs : evs.slice(0, 10);
+    $('p-list').innerHTML = show.map(function (ev) {
+      ev.rows.sort(function (a, b) { return rank(a) - rank(b) || a.studentName.localeCompare(b.studentName); });
+      var r = ev.rows[0], n = ev.rows.length, open = !!find || !!S.open[ev.key], left = ev.rows.filter(function (x) { return !x.certificate; }).length;
+      var winners = ev.rows.filter(function (x) { return x.kind !== 'participation'; }), more = winners.length - 3, part = n - winners.length;
+      var line = winners.slice(0, 3).map(function (x) { return resultOf(x) + ' ' + x.studentName; }).concat(more > 0 ? more + ' more' : [], part ? part + ' took part' : []).join(' · ');
+      return '<div class="ev" data-ev="' + esc(ev.key) + '"><div class="ev-h"><button type="button" class="ev-t" data-toggle aria-expanded="' + open + '">' + (open ? '&#9662; ' : '&#9656; ') + '<b>' + esc(r.event) + '</b> <span class="muted">' +
+        [r.level ? esc(r.level) + ' level' : '', day(r.date), plural(n, 'student', 'students')].filter(Boolean).join(' · ') + '</span>' + (open ? '' : '<div class="muted">' + esc(line) + '</div>') + '</button>' +
+        '<button type="button" class="btn sec sm" data-evprint>' + (left ? 'Print certificates' : 'Print again') + ' (' + n + ')</button></div>' +
+        (open ? '<div style="overflow:auto"><table class="tbl"><tbody>' + ev.rows.map(prizeRow).join('') + '</tbody></table></div>' : '') + '</div>';
+    }).join('') + (show.length < evs.length ? '<div class="empty" style="padding:10px"><button type="button" class="btn sec sm" data-more>Show all ' + evs.length + ' events</button></div>' : '');
   }
-  function issueCerts() {
-    var ids = picked('c'), type = $('c-type').value;
-    var details = { event: $('c-event').value.trim(), position: type === 'participation' ? '' : $('c-pos').value, level: $('c-level').value, date: $('c-date').value, text: $('c-text').value.trim(), design: S.design.cert };
-    if (!ids.length) { toast('Tick the students first', true); return; }
-    if (!details.event) { toast('Enter the event / activity', true); return; }
-    var b = $('c-go'); b.disabled = true;
-    req('POST', API + '/certificates', { type: type, studentIds: ids, details: details })
-      .then(function (j) { toast(j.message); printDocs(j.data); })
-      .catch(function (e) { toast(e.message, true); }).then(function () { b.disabled = false; });
+  function prizeRow(r) {
+    return '<tr><td><b>' + esc(r.studentName) + '</b><div class="muted">' + esc(r.className) + (r.fatherName ? ' · S/O ' + esc(r.fatherName) : '') + '</div></td>' +
+      '<td><span class="tag t-' + r.kind + '">' + esc(resultOf(r)) + '</span>' + (r.title ? ' <span class="muted">' + esc(r.title) + '</span>' : r.kind === 'merit' && r.position ? ' <span class="muted">Merit</span>' : '') + (r.note ? '<div class="muted">' + esc(r.note) + '</div>' : '') + '</td>' +
+      '<td style="white-space:nowrap;text-align:right">' +
+      (r.certificate ? '<button type="button" class="btn sec sm" data-cert="' + r._id + '" title="' + esc(r.certificate.serialNo) + '">Print again</button>' : '<button type="button" class="btn sec sm" data-cert="' + r._id + '">Certificate</button>') +
+      ' <button type="button" class="btn red sm" data-del="' + r._id + '">Delete</button></td></tr>';
+  }
+  /** One certificate per saved prize. A prize that has one is printed again with the same number. */
+  function printPrizes(ids, before) {
+    return req('POST', API + '/certificates', { achievementIds: ids, details: { design: S.design.cert } })
+      .then(function (j) { toast(j.message); printDocs(j.data); }, function (e) { toast((before || '') + e.message, true); })
+      .then(loadPrizes);
+  }
+  function onPrizeList(e) {
+    var b = e.target.closest('button'); if (!b) return;
+    if (b.hasAttribute('data-more')) { S.all = true; drawPrizes(); return; }
+    var box = b.closest('[data-ev]'), ev = S.shown[box.getAttribute('data-ev')];
+    if (b.hasAttribute('data-toggle')) { if ($('p-find').value.trim()) return; S.open[ev.key] = !S.open[ev.key]; drawPrizes(); return; }
+    if (b.hasAttribute('data-evprint')) { b.disabled = true; printPrizes(ev.rows.map(function (r) { return r._id; })); return; }
+    if (b.hasAttribute('data-cert')) { b.disabled = true; printPrizes([b.getAttribute('data-cert')]); return; }
+    if (!b.hasAttribute('data-del')) return;
+    if (!window.confirm('Delete this prize? (A certificate already printed stays in the Register.)')) return;
+    withCode(function (code) { return req('DELETE', API + '/achievements/' + b.getAttribute('data-del'), code ? { deleteCode: code } : {}); })
+      .then(function (j) { toast(j.message); return loadPrizes(); })
+      .catch(function (e) { if (e.message !== 'Cancelled') toast(e.message, true); });
   }
 
   /* ───────────────────────── TC / CC ───────────────────────── */
@@ -269,7 +403,7 @@
           return '<tr' + (x ? ' style="opacity:.6"' : '') + '><td style="white-space:nowrap"><b>' + esc(c.serialNo) + '</b></td>' +
             '<td><span class="tag t-' + c.type + '">' + TYPE[c.type] + '</span>' + (d.duplicate ? ' <span class="tag t-x">Duplicate</span>' : '') +
             (x ? ' <span class="tag t-x">Cancelled</span><div class="muted">' + esc(c.cancelReason || '') + '</div>' : '') +
-            (d.event ? '<div class="muted">' + esc(d.event) + (d.position ? ' · ' + esc(d.position) : '') + '</div>' : '') + '</td>' +
+            (d.event ? '<div class="muted">' + esc(d.event) + (d.position ? ' · ' + esc(d.position) : '') + (d.title ? ' · ' + esc(d.title) : '') + '</div>' : '') + '</td>' +
             '<td><b>' + esc(d.name) + '</b><div class="muted">' + esc(d.className || '') + (d.fatherName ? ' · S/O ' + esc(d.fatherName) : '') + '</div></td>' +
             '<td style="white-space:nowrap">' + day(c.issuedAt) + '<div class="muted">' + esc(c.issuedBy || '') + '</div></td>' +
             '<td style="white-space:nowrap;text-align:right"><button type="button" class="btn sec sm" data-print="' + c._id + '">Print</button>' +
@@ -309,18 +443,26 @@
       (H.addr ? '<div class="addr">' + esc(H.addr) + '</div>' : '') + (H.addr2 ? '<div class="addr">' + esc(H.addr2) + '</div>' : '');
   }
   var TITLES = { merit: 'Certificate of Merit', prize: 'Certificate of Achievement', participation: 'Certificate of Participation' };
-  var POS_WORD = { '1st': 'FIRST', '2nd': 'SECOND', '3rd': 'THIRD' };
+  var POS_WORD = ['FIRST', 'SECOND', 'THIRD', 'FOURTH', 'FIFTH', 'SIXTH', 'SEVENTH', 'EIGHTH', 'NINTH', 'TENTH'];
+  /** "secured FIRST position", "been awarded the Consolation prize", "been awarded Best actor", "been declared Runner-up" */
+  function won(p, merit) {
+    if (!p) return merit ? '' : 'secured a prize';
+    var m = /^(\d{1,2})(st|nd|rd|th)$/i.exec(p), w = m ? POS_WORD[m[1] - 1] || p : POS_WORD.indexOf(p.toUpperCase()) >= 0 ? p.toUpperCase() : '';
+    if (w) return (merit ? 'for securing ' : 'secured ') + '<b>' + esc(w) + '</b> position';
+    if (p === 'Special' || /position$/i.test(p)) return (merit ? 'for securing ' : 'secured ') + '<b>' + esc(p) + '</b>';        // "Special": as printed before Dec 2026
+    if (/(winner|champion|runner[\s-]?up|captain|topper)$/i.test(p)) return (merit ? 'as ' : 'been declared ') + '<b>' + esc(p) + '</b>';
+    return (merit ? 'for ' : 'been awarded ') + (/(prize|trophy|medal|cup|shield|award)$/i.test(p) ? 'the ' : '') + '<b>' + esc(p) + '</b>';
+  }
   function certPage(c) {
     var d = c.details || {}, H = schoolHead(c), SG = signsOf(c, 'cert');
-    var pos = d.position ? (POS_WORD[d.position] ? '<b>' + POS_WORD[d.position] + '</b> position' : '<b>' + esc(d.position) + '</b>') : '';
     var where = '<b>' + esc(d.event) + '</b>' + (d.level ? ' (' + esc(d.level) + ' level)' : '') + (d.date ? ' held on <b>' + day(d.date) + '</b>' : '');
     var line = c.type === 'participation' ? 'has participated in ' + where
-      : c.type === 'prize' ? 'has secured ' + (pos || 'a prize') + ' in ' + where
-        : 'is awarded this certificate of merit ' + (pos ? 'for securing ' + pos + ' ' : '') + 'in ' + where;
+      : c.type === 'prize' ? 'has ' + won(d.position) + ' in ' + where
+        : 'is awarded this certificate of merit ' + (d.position ? won(d.position, true) + ' ' : '') + 'in ' + where;
     return '<div class="pg cert d-' + esc(d.design || 'classic') + '"><div class="fr"><span class="corner c1"></span><span class="corner c2"></span><span class="corner c3"></span><span class="corner c4"></span><div class="in">' +
       (H.logo ? '<img class="logo" src="' + esc(H.logo) + '" alt="">' : '') +
       '<div class="school">' + esc(H.name) + '</div>' + addrHtml(H) +
-      '<div class="title">' + TITLES[c.type] + '</div><div class="ribbon">Session ' + esc(d.session || '') + '</div>' +
+      '<div class="title">' + esc(d.title || TITLES[c.type]) + '</div><div class="ribbon">Session ' + esc(d.session || '') + '</div>' +
       '<div class="intro">This is to certify that</div><div class="name">' + esc(d.name) + '</div>' +
       '<div class="meta">S/O / D/O <b>' + esc(d.fatherName || '-') + '</b>' + (d.className ? ' &nbsp;·&nbsp; Class <b>' + esc(d.className) + '</b>' : '') + '</div>' +
       '<div class="body">' + line + '.' + (d.text ? '<br>' + esc(d.text) : '') + '</div>' +
@@ -417,7 +559,8 @@
     var isDoc = group !== 'cert', names = DESIGN_NAMES[isDoc ? 'doc' : 'cert'];
     var w = isDoc ? 150 : 230, pw = isDoc ? 794 : 1123, ph = isDoc ? 1123 : 794, k = w / pw;
     box.innerHTML = Object.keys(names).map(function (key) {
-      var c = sample(group === 'cert' ? 'prize' : group, key);
+      var c = sample(group !== 'cert' ? group : $('p-kind').value === 'merit' ? 'merit' : 'prize', key);
+      if (group === 'cert' && ownTitle()) c.details.title = ownTitle();
       var html = group === 'tc' ? tcPage(c) : group === 'cc' ? ccPage(c) : certPage(c);
       return '<div class="dz' + (S.design[group] === key ? ' on' : '') + '" data-design="' + key + '"><div class="mini" style="width:' + w + 'px;height:' + Math.round(ph * k) + 'px">' +
         '<div style="transform:scale(' + k + ');width:' + pw + 'px">' + html + '</div></div>' + names[key] + '</div>';
@@ -427,7 +570,7 @@
       el.onclick = function () {
         setDesign(group, el.getAttribute('data-design'));
         renderPicker(boxId, group);
-        if (group === 'cert') $('p-design').value = S.design.cert;
+        if (group === 'cert') { $('p-design').value = S.design.cert; look(); }
       };
     });
   }
@@ -479,13 +622,13 @@
     }).catch(function (e) { toast(e.message, true); }).then(function () { b.disabled = false; });
   }
 
-  function renderPickers() { renderPicker('d-cert', 'cert'); renderPicker('d-tc', 'tc'); renderPicker('d-cc', 'cc'); $('p-design').value = S.design.cert; }
+  function renderPickers() { renderPicker('d-cert', 'cert'); renderPicker('d-tc', 'tc'); renderPicker('d-cc', 'cc'); $('p-design').value = S.design.cert; look(); }
 
   /* ───────────────────────── start ───────────────────────── */
 
   function showTab(name) {
     Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (t) { t.classList.toggle('on', t.getAttribute('data-tab') === name); });
-    ['prizes', 'certs', 'tc', 'cc', 'register', 'settings'].forEach(function (n) { $('tab-' + n).hidden = n !== name; });
+    ['prizes', 'tc', 'cc', 'register', 'settings'].forEach(function (n) { $('tab-' + n).hidden = n !== name; });
     fit($('tab-' + name));
     if (name === 'register') loadRegister();
     if (name === 'prizes') loadPrizes();
@@ -494,11 +637,12 @@
 
   if (typeof checkAuth === 'function' && !checkAuth()) return;
   Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (t) { t.onclick = function () { showTab(t.getAttribute('data-tab')); }; });
-  $('p-date').value = today(); $('c-date').value = today();
-  $('p-kind').onchange = function () { $('p-pos').disabled = $('p-kind').value === 'participation'; };
-  $('c-type').onchange = function () { $('c-pos-wrap').hidden = $('c-type').value === 'participation'; };
-  $('p-class').onchange = onPrizeClass; $('p-save').onclick = savePrize; $('p-filter').onchange = loadPrizes;
-  $('c-class').onchange = onCertClass; $('c-go').onclick = issueCerts;
+  $('p-date').value = today();
+  $('p-kind').onchange = onTitle;
+  $('p-class').onchange = onPrizeClass; $('p-students').onchange = onTick; $('p-students').onclick = onChip; $('p-rest').onclick = onChip; $('p-own').onclick = ownPositions;
+  $('p-save').onclick = function () { savePrizes(false); }; $('p-print').onclick = function () { savePrizes(true); };
+  $('p-more').ontoggle = function () { fit($('d-cert')); };
+  $('p-list').onclick = onPrizeList; $('p-filter').onchange = loadPrizes; $('p-find').oninput = drawPrizes;
   $('t-class').onchange = function () { studentSelect('t'); }; $('t-inactive').onchange = function () { studentSelect('t'); }; $('t-student').onchange = fillTC; $('t-go').onclick = function () { issueTC(false); };
   $('k-class').onchange = function () { studentSelect('k'); }; $('k-inactive').onchange = function () { studentSelect('k'); }; $('k-student').onchange = fillCC; $('k-go').onclick = issueCC;
   $('r-type').onchange = loadRegister;
@@ -509,14 +653,16 @@
     toast('Registered details filled in. Click Save to use them.');
   };
   Array.prototype.forEach.call(document.querySelectorAll('#tab-settings input'), function (el) { el.addEventListener('input', renderSettingsPreview); el.addEventListener('change', renderSettingsPreview); });
-  $('p-design').onchange = function () { setDesign('cert', $('p-design').value); renderPicker('d-cert', 'cert'); };
+  $('p-design').onchange = function () { setDesign('cert', $('p-design').value); renderPicker('d-cert', 'cert'); look(); };
   $('r-search').oninput = function () { clearTimeout(searchTimer); searchTimer = setTimeout(loadRegister, 300); };
 
   req('GET', API + '/meta').then(function (j) {
     S.meta = j.data;
     $('hdr-session').textContent = 'Session ' + j.data.sessionLabel;
-    ['p-class', 'c-class', 't-class', 'k-class'].forEach(function (id) { classOptions($(id), false); });
+    ['p-class', 't-class', 'k-class'].forEach(function (id) { classOptions($(id), false); });
     classOptions($('p-filter'), true);
+    var last = 'prize'; try { last = localStorage.getItem('actTitle') || last; } catch (e) { /* */ }
+    fillTitles(last);
     renderPickers();
     // First visit: ask the school to set the details that print on certificates.
     if (!j.data.settingsSaved) { showTab('settings'); toast('First, check the school details that print on certificates, TC and CC, then Save.'); }

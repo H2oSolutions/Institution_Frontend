@@ -479,6 +479,12 @@
             transform: translateX(-50%) scaleX(1);
         }
 
+        /* which session this page is about */
+        .session-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 14px 0; padding: 12px 16px; border-radius: 12px; border: 1.5px solid #bfdbfe; background: #eff6ff; color: #1e3a8a; font-size: 14px; }
+        .session-note.next { border-color: #ddd6fe; background: #f5f3ff; color: #5b21b6; }
+        .session-note span { flex: 1 1 260px; }
+        .session-note a { font-weight: 700; color: inherit; }
+
         /* Section Container */
         .section {
             display: none;
@@ -964,12 +970,13 @@
 
             <!-- 5. STUDENTS SECTION -->
             <div id="section-students" class="section" style="display:none;">
-                <h2>🎓 Students Management</h2>
+                <h2 id="students-heading">🎓 Students Management</h2>
                 <p><em>Manage student records - add individually or bulk upload</em></p>
+                <div class="session-note" id="session-note" style="display:none"></div>
 
                 <!-- Class Statistics -->
                 <div class="class-statistics" id="class-statistics">
-                    <h4>📊 Class Overview</h4>
+                    <h4>📊 Class Overview<span id="overview-session"></span></h4>
                     <div class="stats-grid">
                         <div class="stats-item">
                             <span class="stats-item-label">Total Classes</span>
@@ -998,11 +1005,6 @@
                                 <option value="">Choose a class...</option>
                             </select>
                         </div>
-                        <div id="bulk-joins-wrap" style="display:none">
-                            <label for="bulk-joins">Joins in *</label>
-                            <select id="bulk-joins"></select>
-                            <small id="bulk-joins-hint" style="display:block; margin-top: var(--space-2); color: var(--gray-600);"></small>
-                        </div>
                         <div>
                             <label for="student-file">Upload Excel File *</label>
                             <input type="file" id="student-file" accept=".xls,.xlsx" required>
@@ -1022,11 +1024,6 @@
                         <select id="student-class" required>
                             <option value="">Select class...</option>
                         </select>
-                    </div>
-                    <div id="student-joins-wrap" style="display:none">
-                        <label for="student-joins">Joins in *</label>
-                        <select id="student-joins"></select>
-                        <small id="student-joins-hint" style="display:block; margin-top: var(--space-2); color: var(--gray-600);"></small>
                     </div>
                     <div>
                         <label for="student-name">Name *</label>
@@ -1089,14 +1086,14 @@
                         <option value="true">Active students</option>
                         <option value="false">Inactive students</option>
                         <option value="all">All students (active &amp; inactive)</option>
-                        <option value="next" id="student-status-next" style="display:none">🟣 New admissions for next session</option>
+                        <option value="next" id="student-status-next" hidden>New admissions for next session</option>
                     </select>
                     </label>
                     <button onclick="searchStudents()">Search</button>
                     <button onclick="loadAllStudents()">Show All</button>
                 </div>
 
-                <h3>📊 Students List</h3>
+                <h3 id="students-list-heading">📊 Students List</h3>
                 <div class="table-wrapper">
                     <table id="students-table">
                         <thead>

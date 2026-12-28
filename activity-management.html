@@ -40,11 +40,33 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand);b
 .btn.sec{background:#fff;color:var(--text);border:1.5px solid var(--border2);box-shadow:none}
 .btn.sm{padding:6px 12px;font-size:13px}
 .btn.red{background:#fff;color:var(--red);border:1.5px solid #fecaca;box-shadow:none}
-.picks{border:1.5px solid var(--border);border-radius:12px;max-height:280px;overflow:auto;background:var(--surface2)}
-.pick{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--border);cursor:pointer;font-size:14px}
+/* prizes: the positions stand next to the name of every ticked student */
+.picks{border:1.5px solid var(--border);border-radius:12px;max-height:460px;overflow:auto;background:var(--surface2)}
+.pick{display:flex;align-items:center;gap:7px 14px;padding:7px 12px;border-bottom:1px solid var(--border);font-size:14px;min-height:46px}
 .pick:last-child{border-bottom:none}
-.pick input{width:auto}
-.pick .m{color:var(--text3);font-size:12px}
+.pick label{flex:0 0 320px;min-width:0;display:flex;align-items:center;gap:10px;margin:0;padding:4px 0;font-size:14px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--text);cursor:pointer}
+.pick input{width:17px;height:17px;flex:none;accent-color:var(--brand);cursor:pointer}
+.pick .m{color:var(--text3);font-size:12px;font-weight:500}
+.pick.all,.pick.other{background:#fff}.pick.all label{font-weight:800;font-size:13px}
+.pick.other{min-height:0;font-size:12px;font-weight:800;color:var(--text3)}
+.pick.on{background:#f5f3ff}.pick.need{background:#fef2f2}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1.5px solid var(--border2);background:#fff;border-radius:999px;padding:5px 12px;font-size:13px;font-weight:700;color:var(--text2);cursor:pointer}
+.chip:hover{border-color:var(--brand)}
+.chip.on{background:var(--brand-grad);border-color:transparent;color:#fff}
+.need .chip{border-color:#fca5a5}
+.rest{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;margin-top:10px;padding:10px 12px;border:1px solid #ddd6fe;border-radius:12px;background:#f5f3ff;font-size:13.5px;font-weight:600;color:var(--text2)}
+.wide{grid-column:span 2}
+.more{margin-top:14px;border:1px solid var(--border);border-radius:12px;padding:11px 14px;font-size:14px;color:var(--text2)}
+.more summary{cursor:pointer}.more summary b{color:var(--text)}
+.own{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);font-weight:600;font-size:14px}
+.own-list{max-height:46vh;overflow:auto;margin:12px 0}
+/* saved prizes, one box per event */
+.ev{border:1px solid var(--border);border-radius:12px;margin-bottom:10px;overflow:hidden}
+.ev-h{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--surface2)}
+.ev-t{flex:1;min-width:0;text-align:left;background:none;border:none;cursor:pointer;font-size:14.5px;line-height:1.5}
+.ev-t b{font-weight:800}
+.ev .tbl{table-layout:fixed;min-width:520px}.ev .tbl td{border-top:1px solid var(--border);border-bottom:none;vertical-align:middle}.ev .tbl td:last-child{width:215px}
 .tbl{width:100%;border-collapse:collapse;font-size:13.5px}
 .tbl th{text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--text3);padding:9px 10px;border-bottom:1px solid var(--border);background:var(--surface2)}
 .tbl td{padding:9px 10px;border-bottom:1px solid var(--border);vertical-align:top}
@@ -166,7 +188,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand);b
 .dz.on{border-color:var(--brand);box-shadow:0 0 0 3px rgba(124,58,237,.15);color:var(--brand)}
 .dz .mini{overflow:hidden;border-radius:6px;border:1px solid var(--border);margin-bottom:6px;position:relative;background:#fff}
 .dz .mini>div{transform-origin:0 0;pointer-events:none}
-@media(max-width:640px){.hdr{padding:11px 12px}.wrap{padding:12px 10px 80px}.card{padding:14px}}
+@media(max-width:640px){.hdr{padding:11px 12px}.wrap{padding:12px 10px 80px}.card{padding:14px}.wide{grid-column:auto}.pick.on{flex-direction:column;align-items:stretch}.pick label{flex:1 1 auto}.chip{padding:8px 13px}.ev-h{flex-wrap:wrap}.ev-t{flex:1 1 100%}}
 </style>
 </head>
 <body>
@@ -181,57 +203,44 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand);b
 <div class="wrap">
   <div class="tabs" id="tabs">
     <button type="button" class="tab" data-tab="settings">&#127979; School details</button>
-    <button type="button" class="tab on" data-tab="prizes">&#127941; Prizes</button>
-    <button type="button" class="tab" data-tab="certs">&#128220; Certificates</button>
+    <button type="button" class="tab on" data-tab="prizes">&#127941; Prizes &amp; Certificates</button>
     <button type="button" class="tab" data-tab="tc">&#127891; TC</button>
     <button type="button" class="tab" data-tab="cc">&#11088; CC</button>
     <button type="button" class="tab" data-tab="register">&#128218; Register</button>
   </div>
 
-  <!-- PRIZES -->
+  <!-- PRIZES & CERTIFICATES -->
   <section id="tab-prizes">
     <div class="card">
-      <h2>Add a prize / achievement</h2>
-      <div class="sub">Pick the class and the students, then the event. One event can be saved for many students at once.</div>
+      <h2>Give prizes</h2>
+      <div class="sub">Write the event once, tick the students and choose the position next to each name. One Save is enough for everyone.</div>
       <div class="grid">
-        <div><label for="p-class">Class</label><select id="p-class"></select></div>
-        <div><label for="p-event">Event / activity</label><input id="p-event" placeholder="e.g. Sports Day - 100 m race"></div>
-        <div><label for="p-kind">Type</label><select id="p-kind"><option value="prize">Prize</option><option value="merit">Merit</option><option value="participation">Participation</option></select></div>
-        <div><label for="p-pos">Position</label><select id="p-pos"><option value="1st">1st</option><option value="2nd">2nd</option><option value="3rd">3rd</option><option value="Special">Special prize</option><option value="">—</option></select></div>
-        <div><label for="p-level">Level</label><select id="p-level"><option value="School">School</option><option value="Inter-school">Inter-school</option><option value="District">District</option><option value="State">State</option><option value="National">National</option><option value="">—</option></select></div>
-        <div><label for="p-date">Date</label><input type="date" id="p-date"></div>
-        <div style="grid-column:1/-1"><label for="p-note">Note (optional)</label><input id="p-note" placeholder="Anything to remember"></div>
+        <div class="wide"><label for="p-event">Event / activity</label><input id="p-event" list="p-events" maxlength="150" autocomplete="off" placeholder="e.g. Sports Day - 100 m race"><datalist id="p-events"></datalist></div>
+        <div><label for="p-level">Level</label><select id="p-level"><option value="School">School</option><option value="Inter-school">Inter-school</option><option value="District">District</option><option value="State">State</option><option value="National">National</option><option value="">Do not print a level</option></select></div>
+        <div><label for="p-date">Date of the event</label><input type="date" id="p-date"></div>
       </div>
-      <div style="margin-top:12px"><label>Students</label><div class="picks" id="p-students"><div class="empty">Choose a class</div></div></div>
-      <div class="row" style="margin-top:12px"><button type="button" class="btn" id="p-save">Save</button><span class="muted" id="p-count"></span></div>
+      <div class="row" style="justify-content:space-between;margin:16px 0 8px"><div class="row"><label for="p-class" style="margin:0">Students of</label><select id="p-class" style="width:auto;min-width:170px"></select></div><button type="button" class="btn sec sm" id="p-own">+ Own position</button></div>
+      <div class="picks" id="p-students"><div class="empty">Choose a class</div></div>
+      <div class="rest" id="p-rest" hidden></div>
+      <details class="more" id="p-more">
+        <summary>Certificate: <b id="p-look"></b></summary>
+        <div class="grid" style="margin-top:12px">
+          <div><label for="p-kind">Title</label><select id="p-kind"><option value="prize">Certificate of Achievement</option><option value="merit">Certificate of Merit</option></select></div>
+          <div class="wide"><label for="p-text">Extra line on the certificate (optional)</label><input id="p-text" maxlength="300" placeholder="e.g. for outstanding dedication and teamwork"></div>
+          <div class="wide"><label for="p-note">Note for yourself (optional)</label><input id="p-note" maxlength="300" placeholder="Not printed"></div>
+        </div>
+        <div style="margin-top:14px"><label>Design</label><div class="designs" id="d-cert"></div></div>
+      </details>
+      <div class="row" style="margin-top:14px"><button type="button" class="btn" id="p-save">Save</button><button type="button" class="btn sec" id="p-print">Save &amp; print certificates</button><span class="muted" id="p-count" aria-live="polite"></span></div>
     </div>
     <div class="card">
-      <div class="row" style="justify-content:space-between;margin-bottom:10px">
-        <h2 id="p-list-title">Prizes &amp; achievements</h2>
-        <div class="row"><span class="muted">Certificate design</span><select id="p-design" style="width:auto"><option value="classic">Classic gold</option><option value="modern">Modern blue</option><option value="royal">Royal maroon</option></select>
-        <select id="p-filter" style="width:auto;min-width:160px"></select></div>
+      <div class="row" style="justify-content:space-between;margin-bottom:12px">
+        <h2 id="p-list-title">Saved prizes</h2>
+        <div class="row"><input id="p-find" type="search" placeholder="Search student or event…" aria-label="Search student or event" style="width:200px">
+        <select id="p-filter" aria-label="Class" style="width:auto;min-width:140px"></select>
+        <select id="p-design" aria-label="Certificate design" title="Certificate design" style="width:auto"><option value="classic">Classic gold</option><option value="modern">Modern blue</option><option value="royal">Royal maroon</option></select></div>
       </div>
       <div id="p-list"><div class="empty">Loading…</div></div>
-    </div>
-  </section>
-
-  <!-- CERTIFICATES -->
-  <section id="tab-certs" hidden>
-    <div class="card">
-      <h2>Print certificates</h2>
-      <div class="sub">For an event: pick the students and print one certificate each (each gets its own number). For a saved prize, use <b>Certificate</b> in the Prizes list.</div>
-      <div class="grid">
-        <div><label for="c-type">Certificate</label><select id="c-type"><option value="merit">Certificate of Merit</option><option value="prize">Certificate of Achievement (prize)</option><option value="participation">Certificate of Participation</option></select></div>
-        <div><label for="c-class">Class</label><select id="c-class"></select></div>
-        <div><label for="c-event">Event / activity</label><input id="c-event" placeholder="e.g. Annual Day 2026"></div>
-        <div id="c-pos-wrap"><label for="c-pos">Position</label><select id="c-pos"><option value="1st">1st</option><option value="2nd">2nd</option><option value="3rd">3rd</option><option value="Special">Special prize</option><option value="">—</option></select></div>
-        <div><label for="c-level">Level</label><select id="c-level"><option value="School">School</option><option value="Inter-school">Inter-school</option><option value="District">District</option><option value="State">State</option><option value="National">National</option><option value="">—</option></select></div>
-        <div><label for="c-date">Date of the event</label><input type="date" id="c-date"></div>
-        <div style="grid-column:1/-1"><label for="c-text">Extra line (optional)</label><input id="c-text" placeholder="e.g. for outstanding dedication and teamwork"></div>
-      </div>
-      <div style="margin-top:12px"><label>Students</label><div class="picks" id="c-students"><div class="empty">Choose a class</div></div></div>
-      <div style="margin-top:14px"><label>Design</label><div class="designs" id="d-cert"></div></div>
-      <div class="row" style="margin-top:12px"><button type="button" class="btn" id="c-go">Issue &amp; print</button><span class="muted" id="c-count"></span></div>
     </div>
   </section>
 
