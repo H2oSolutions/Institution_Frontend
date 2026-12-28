@@ -2264,7 +2264,7 @@
     el.id = 'fr-no-answer';
     el.className = 'fr-att';
     el.innerHTML = '<div class="fr-att-t">&#9888; The server does not answer yet</div>' +
-      '<div class="fr-att-s">Fee Status, the reports and the dues appear here as soon as it does. Nothing is lost. The page keeps trying; please check the internet connection.</div>';
+      '<div class="fr-att-s">Fee Deposit, the reports and the dues appear here as soon as it does. Nothing is lost. The page keeps trying; please check the internet connection.</div>';
     var tabs = document.querySelector('.fm-tabs');
     if (tabs && tabs.parentNode) tabs.parentNode.insertBefore(el, tabs.nextSibling); else document.body.insertBefore(el, document.body.firstChild);
   }

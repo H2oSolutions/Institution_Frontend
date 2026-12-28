@@ -1295,7 +1295,7 @@ function saveEditRoute() {
   setLoading(btn, true);
   withCode(function(code) { return apiPut(API_TRANSPORT_ROUTES + '/' + id, withCodeBody({name: name, amount: amount, from: from, to: to}, code), true); })
     .then(function() {
-  toast('Route updated — fee status will now reflect the new amount automatically');
+  toast('Route updated — Fee Deposit will now show the new amount automatically');
   closeModal('edit-route-modal');
 
   feeStatusDirty = true;
