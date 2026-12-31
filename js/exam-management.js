@@ -63,9 +63,22 @@ function loadSessions() {
       sel.value = schoolSession;
       sel.style.display = (d.sessions || []).length > 1 ? '' : 'none';   // nothing to choose yet
     }
+    examSessions = d.sessions || [];
+    showSessionHint();
     refreshActiveSubTab();
   }).catch(function(e){ toast('Could not load the session: ' + e.message, 'err'); });
   return sessionReady;
+}
+/* The chosen session has no exams, an earlier one has: say where the marks are (they looked lost) */
+var examSessions = [];
+function showSessionHint() {
+  var box = document.getElementById('session-hint'); if (!box) return;
+  var chosen = examSessions.find(function(x){ return x.session === window.currentSession; });
+  var older = examSessions.find(function(x){ return x.hasExams && x.session < window.currentSession; });   // newest first
+  if (!chosen || chosen.hasExams !== false || !older) { box.style.display = 'none'; return; }
+  box.innerHTML = 'No exams in <b>' + escH(chosen.label) + '</b> yet. Your saved exams and marks are in <b>' + escH(older.label) + '</b>. <button type="button" class="btn btn-outline" style="margin-left:8px;padding:6px 14px;">Open ' + escH(older.label) + '</button>';
+  box.querySelector('button').onclick = function(){ var sel = document.getElementById('exam-session'); sel.value = older.session; changeSession(sel); };
+  box.style.display = '';
 }
 async function changeSession(sel) {
   if (changedCells().length) { try { await silentSaveMarks(); } catch (e) { sel.value = window.currentSession; return toast('Save the marks first', 'err'); } }
@@ -78,6 +91,7 @@ async function changeSession(sel) {
   document.getElementById('tabu-grid-panel').style.display = 'none';
   resetSetupForm();
   refreshActiveSubTab();
+  showSessionHint();
   toast('Showing ' + sel.options[sel.selectedIndex].text, 'success');
 }
 
