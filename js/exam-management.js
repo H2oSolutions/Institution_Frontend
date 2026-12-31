@@ -64,21 +64,83 @@ function loadSessions() {
       sel.style.display = (d.sessions || []).length > 1 ? '' : 'none';   // nothing to choose yet
     }
     examSessions = d.sessions || [];
-    showSessionHint();
+    showSessionHint(); loadMovedUndo();
     refreshActiveSubTab();
   }).catch(function(e){ toast('Could not load the session: ' + e.message, 'err'); });
   return sessionReady;
 }
 /* The chosen session has no exams, an earlier one has: say where the marks are (they looked lost) */
 var examSessions = [];
+var movedUndo = null;       // { from, at }: exams moved into the current session in the last 30 days
+function isSchoolLogin() { return localStorage.getItem('userType') !== 'staff'; }
+function openSession(session) { var sel = document.getElementById('exam-session'); sel.value = session; return changeSession(sel); }
 function showSessionHint() {
   var box = document.getElementById('session-hint'); if (!box) return;
   var chosen = examSessions.find(function(x){ return x.session === window.currentSession; });
+  var now = examSessions.find(function(x){ return x.isCurrent; });
   var older = examSessions.find(function(x){ return x.hasExams && x.session < window.currentSession; });   // newest first
-  if (!chosen || chosen.hasExams !== false || !older) { box.style.display = 'none'; return; }
-  box.innerHTML = 'No exams in <b>' + escH(chosen.label) + '</b> yet. Your saved exams and marks are in <b>' + escH(older.label) + '</b>. <button type="button" class="btn btn-outline" style="margin-left:8px;padding:6px 14px;">Open ' + escH(older.label) + '</button>';
-  box.querySelector('button').onclick = function(){ var sel = document.getElementById('exam-session'); sel.value = older.session; changeSession(sel); };
-  box.style.display = '';
+  var btn = function(id, text){ return ' <button type="button" class="btn btn-outline" id="' + id + '" style="margin:4px 0 4px 8px;padding:6px 14px;">' + text + '</button>'; };
+  var html = '';
+  if (chosen && chosen.hasExams === false && older) html = 'No exams in <b>' + escH(chosen.label) + '</b> yet. Your saved exams and marks are in <b>' + escH(older.label) + '</b>.' + btn('hint-open', 'Open ' + escH(older.label));
+  else if (chosen && now && chosen.hasExams && chosen.session < now.session && isSchoolLogin()) html = 'These exams are saved in <b>' + escH(chosen.label) + '</b>. Do they belong to <b>' + escH(now.label) + '</b>?' + btn('hint-move', 'Move them to ' + escH(now.label));
+  else if (chosen && chosen.isCurrent && movedUndo && isSchoolLogin()) html = 'Exams were moved here from <b>' + escH(movedUndo.from) + '</b> on ' + new Date(movedUndo.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) + '.' + btn('hint-undo', 'Move them back');
+  box.innerHTML = html; box.style.display = html ? '' : 'none';
+  var on = function(id, fn){ var b = document.getElementById(id); if (b) b.onclick = fn; };
+  on('hint-open', function(){ openSession(older.session); });
+  on('hint-move', function(){ previewMove(chosen.session); });
+  on('hint-undo', undoMove);
+}
+function loadMovedUndo() {
+  if (!isSchoolLogin()) return Promise.resolve();
+  return apiGet(API_BASE_URL + '/marks/move', true).then(function(r){ movedUndo = r.data && r.data.undo; showSessionHint(); }).catch(function(){ movedUndo = null; });
+}
+
+/* Exams saved in the wrong session: shown first, then moved with their marks (security code) */
+var movePlan = null;
+function closeMove() { document.getElementById('move-modal').style.display = 'none'; movePlan = null; }
+async function previewMove(from) {
+  if (changedCells().length) { try { await silentSaveMarks(); } catch (e) { return toast('Save the marks first', 'err'); } }
+  apiGet(API_BASE_URL + '/marks/move?from=' + encodeURIComponent(from), true).then(function(r){
+    var d = movePlan = r.data, groups = {};
+    d.terms.forEach(function(t){ (groups[t.termName] = groups[t.termName] || []).push(t); });
+    document.getElementById('move-title').textContent = 'Move exams to ' + d.toLabel;
+    document.getElementById('move-body').innerHTML =
+      '<p style="margin:0 0 12px;">The ticked terms go from <b>' + escH(d.fromLabel) + '</b> to <b>' + escH(d.toLabel) + '</b> with all their marks. No mark is changed or deleted. You can move them back for 30 days.</p>' +
+      Object.keys(groups).map(function(name){
+        var l = groups[name], ok = l.filter(function(t){ return !t.problem; }), no = l.filter(function(t){ return t.problem; });
+        return '<label class="chk-label" style="display:flex;gap:10px;align-items:flex-start;margin-bottom:8px;"><input type="checkbox" class="move-term" value="' + escAttr(name) + '"' + (ok.length ? ' checked' : ' disabled') + '><span><b>' + escH(name) + '</b><br>' +
+          (ok.length ? ok.map(function(t){ return escH(t.className) + ' (' + t.students + ')'; }).join(', ') : '') +
+          (no.length ? '<br><span style="color:var(--danger);">Stays, because ' + escH(d.toLabel) + ' already has this term: ' + no.map(function(t){ return escH(t.className); }).join(', ') + '</span>' : '') + '</span></label>';
+      }).join('') +
+      '<p style="margin:8px 0 0;color:var(--silver);font-size:12px;">In brackets: students with marks. ' + d.totalStudents + ' students in all.</p>' +
+      (d.away.length ? '<div style="margin-top:12px;padding:10px 12px;border:1px solid var(--warn);border-radius:10px;"><b>' + d.away.length + ' of them are not in that class in ' + escH(d.toLabel) + '</b> (moved to another class, or inactive). Their marks move too, but do not show in the class list. If this is most of your students, these exams probably belong to ' + escH(d.fromLabel) + '.<br><span style="color:var(--silver);">' + escH(d.away.slice(0, 15).join(', ')) + (d.away.length > 15 ? ' …' : '') + '</span></div>' : '');
+    document.getElementById('move-go').disabled = !d.terms.some(function(t){ return !t.problem; });
+    document.getElementById('move-modal').style.display = 'flex';
+  }).catch(function(e){ toast(e.message || 'Could not load the exams', 'err'); });
+}
+function sendMove(body) {
+  return withSecurityCode(function(code){ return apiPost(API_BASE_URL + '/marks/move', securityCodeBody(body, code), true); }).then(function(r){
+    closeMove();
+    // the lists and the open tables belong to the session before the move
+    currentGridSetup = null; window.activeGridMeta = null; currentTabuData = null;
+    document.getElementById('marks-tbody').innerHTML = '';
+    document.getElementById('marks-grid-panel').style.display = 'none'; document.getElementById('tabu-grid-panel').style.display = 'none';
+    resetSetupForm();
+    return loadSessions().then(function(){ toast(r.message + (r.data.left ? '. ' + r.data.left + ' stayed.' : ''), 'success'); });
+  }).catch(function(e){ toast(e.message || 'Could not move the exams', 'err'); });
+}
+function moveExams() {
+  if (!movePlan) return;
+  var names = Array.from(document.querySelectorAll('.move-term:checked')).map(function(c){ return c.value; });
+  var ids = movePlan.terms.filter(function(t){ return !t.problem && names.indexOf(t.termName) >= 0; }).map(function(t){ return t.id; });
+  if (!ids.length) return toast('Tick at least one term', 'err');
+  var btn = document.getElementById('move-go'); btn.disabled = true;
+  sendMove({ from: movePlan.from, setupIds: ids }).finally(function(){ btn.disabled = false; });
+}
+async function undoMove() {
+  if (changedCells().length) { try { await silentSaveMarks(); } catch (e) { return toast('Save the marks first', 'err'); } }
+  if (!confirm('Move these exams and their marks back to ' + movedUndo.from + '?')) return;
+  sendMove({ from: movedUndo.from, undo: true });
 }
 async function changeSession(sel) {
   if (changedCells().length) { try { await silentSaveMarks(); } catch (e) { sel.value = window.currentSession; return toast('Save the marks first', 'err'); } }
